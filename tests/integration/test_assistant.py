@@ -203,6 +203,48 @@ def test_numbers_must_come_from_cited_evidence() -> None:
     assert sum("dropped" in f for f in flags) == 2
 
 
+COMPARISON = [
+    Evidence("E1", "brochure_fact", "Mahindra Scorpio N Z8S 7 STR Diesel 2WD MT — Length: 4662 mm"),
+    Evidence(
+        "E2", "brochure_fact", "MG Hector Tomahawk EV Excite 7-Seater Electric Automatic — Length: 4745 mm"
+    ),
+    Evidence("E3", "brochure_fact", "Tata Sierra Accomplished+ 1.5L Kryojet Diesel 6MT — Length: 4340 mm"),
+]
+
+
+def _kept(*segments: tuple[str, str, list[str]]) -> list[str]:
+    out, _ = verify(
+        AnswerOut(
+            segments=[AnswerSegment(kind=k, text=t, evidence_ids=e) for k, t, e in segments], missing=[]
+        ),
+        COMPARISON,
+    )
+    return [s.text for s in out.segments]
+
+
+def test_digits_inside_variant_names_are_not_spec_numbers() -> None:
+    # Seen in the 2026-11-25 adversarial run: the comparison verdict was dropped for "7" and "1".
+    verdict = (
+        "The Tomahawk EV Excite 7-Seater is longer than the Sierra Accomplished+ 1.5L Kryojet Diesel 6MT."
+    )
+    scorpio = "Comparing them, the Scorpio N Z8S 7 STR Diesel 2WD MT is the longer one."
+    assert _kept(("explanation", verdict, []), ("explanation", scorpio, [])) == [verdict, scorpio]
+
+
+def test_a_name_digit_does_not_license_the_same_digit_elsewhere() -> None:
+    # "7" is allowed only as part of "7 STR"; "7 airbags" is still an unsupported number.
+    text = "The Scorpio N Z8S 7 STR has 7 airbags."
+    assert _kept(("verified_fact", text, ["E1"])) == []
+
+
+def test_numbers_glued_to_units_are_checked() -> None:
+    assert _kept(("verified_fact", "It is 4662mm long.", ["E1"])) == ["It is 4662mm long."]
+    assert _kept(("verified_fact", "It is 4700mm long.", ["E1"])) == []
+    assert _kept(("verified_fact", "It has a 2.2L engine and 4662 mm length.", ["E1"])) == []
+    # Names made of digits and letters are still not numbers.
+    assert _kept(("verified_fact", "The XUV 3XO with a 6MT and 2WD is 4662 mm long.", ["E1"])) != []
+
+
 def test_full_flow_spec_lookup(db: Session, cat: dict[str, Any]) -> None:
     provider = FakeLLMProvider([
         plan(models=["XUV 3XO"], variants=["AX7"], spec_keys=["ventilated_seats"]),

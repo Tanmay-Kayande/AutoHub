@@ -38,8 +38,13 @@ from autohub.search.embedder import EmbeddingProvider
 
 logger = logging.getLogger(__name__)
 
-# A standalone number: not part of a name like "AX7", "XUV 3XO" or "i20".
-_NUMBER = re.compile(r"(?<![A-Za-z\d.])\d+(?:[.,]\d+)*(?![A-Za-z\d])")
+# A standalone number, or one glued to a unit ("4330mm", "1.5L"), but not part of a name like
+# "AX7", "XUV 3XO", "6MT" or "i20". The final look-ahead also stops "1.5L" backtracking to "1".
+_NUMBER = re.compile(
+    r"(?<![A-Za-z\d.])\d+(?:[.,]\d+)*"
+    r"(?=(?i:mm|cm|kwh|kw|kg|kmpl|km|l|ps|bhp|hp|nm|cc|rpm)?(?![A-Za-z\d]|[.,]\d))"
+)
+_STANDALONE = re.compile(r"\d+(?:[.,]\d+)*")
 OUT_OF_SCOPE_TEXT = (
     "I can help with questions about the cars in AutoHub's catalogue: specifications, features, "
     "comparisons and which models fit your needs."
@@ -59,12 +64,38 @@ class AssistantReply:
     model: str | None = None
 
 
-def _numbers(text: str) -> set[str]:
+def _numbers(text: str, names: re.Pattern[str] | None = None) -> set[str]:
+    if names is not None:
+        text = names.sub(" ", text)
     return {n.replace(",", "") for n in _NUMBER.findall(text)}
+
+
+def _name_pattern(evidence: list[Evidence]) -> re.Pattern[str] | None:
+    """Digit-bearing parts of the vehicle names in the evidence ("Z8S 7 STR", "7-Seater", "1.5L").
+
+    A bare digit is only taken together with a neighbouring word, so the "7" of "7 STR" never
+    licenses "7 airbags"; it is removed from both the evidence and the answer before checking.
+    """
+    phrases: set[str] = set()
+    for item in evidence:
+        name, sep, _ = item.text.partition(" — ")
+        words = name.split() if sep else []
+        for i, word in enumerate(words):
+            if not any(c.isdigit() for c in word):
+                continue
+            if _STANDALONE.fullmatch(word):
+                phrases.update(" ".join(words[j : j + 2]) for j in (i - 1, i) if 0 <= j < len(words) - 1)
+            else:
+                phrases.add(word)
+    if not phrases:
+        return None
+    alternatives = "|".join(re.escape(p) for p in sorted(phrases, key=len, reverse=True))
+    return re.compile(rf"(?<![\w.])(?:{alternatives})(?![\w])", re.IGNORECASE)
 
 
 def verify(answer: AnswerOut, evidence: list[Evidence]) -> tuple[AnswerOut, list[str]]:
     by_id = {e.id: e for e in evidence}
+    names = _name_pattern(evidence)
     flags: list[str] = []
     segments: list[AnswerSegment] = []
     for index, segment in enumerate(answer.segments):
@@ -83,8 +114,8 @@ def verify(answer: AnswerOut, evidence: list[Evidence]) -> tuple[AnswerOut, list
             kind = "explanation"
         if kind == "explanation":
             cited = []
-        numbers = _numbers(segment.text)
-        allowed = set().union(*(_numbers(by_id[i].text) for i in cited)) if cited else set()
+        numbers = _numbers(segment.text, names)
+        allowed = set().union(*(_numbers(by_id[i].text, names) for i in cited)) if cited else set()
         unsupported = numbers - allowed
         if unsupported:
             flags.append(f"segment {index}: dropped, number(s) {sorted(unsupported)} not in cited evidence")
