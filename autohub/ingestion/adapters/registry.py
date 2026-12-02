@@ -44,7 +44,7 @@ def _load_builtin_adapters() -> None:
     """Import and register the shipped adapters, once.
 
     One line per brand, added by the task that builds the adapter
-    (T-402 Mahindra, T-403 Hyundai, T-404 Tata, Kia, Maruti Suzuki, Toyota, Honda, MG).
+    (T-402 Mahindra, T-403 Hyundai, T-404 Tata, Kia, Maruti Suzuki, Toyota, Honda, MG, Nissan).
     """
     global _builtins_loaded
     if _builtins_loaded:
@@ -56,6 +56,7 @@ def _load_builtin_adapters() -> None:
     from autohub.ingestion.adapters.mahindra import MahindraAdapter
     from autohub.ingestion.adapters.maruti import MarutiAdapter
     from autohub.ingestion.adapters.mg import MGAdapter
+    from autohub.ingestion.adapters.nissan import NissanAdapter
     from autohub.ingestion.adapters.tata import TataAdapter
     from autohub.ingestion.adapters.toyota import ToyotaAdapter
 
@@ -67,6 +68,7 @@ def _load_builtin_adapters() -> None:
     register(ToyotaAdapter)
     register(HondaAdapter)
     register(MGAdapter)
+    register(NissanAdapter)
 
 
 def available_keys() -> list[str]:
