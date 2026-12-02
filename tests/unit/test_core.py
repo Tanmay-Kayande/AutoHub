@@ -36,6 +36,9 @@ def test_settings_start_without_paid_service_keys() -> None:
         "toyota",
         "honda",
         "mg",
+        "nissan",
+        "volkswagen",
+        "renault",
     ]
     assert settings.gemini_use_vertexai is False
     assert "http://localhost:3000" in settings.cors_origin_list
