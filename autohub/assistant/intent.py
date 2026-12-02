@@ -8,6 +8,7 @@ trigram similarity, and anything unmatched is reported so the answer can say so.
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
@@ -18,7 +19,7 @@ from sqlalchemy.orm import Session
 
 from autohub.assistant.llm import LLMProvider, LLMResult
 from autohub.assistant.prompts import plan_system_prompt, plan_user_prompt
-from autohub.assistant.schemas import AssistantContext, QueryPlan
+from autohub.assistant.schemas import AssistantContext, PlanSpecFilter, QueryPlan
 from autohub.catalog.slugs import slugify
 from autohub.db.models import Brand, ModelGeneration, Variant, VehicleModel
 from autohub.ingestion.writer import name_tokens
@@ -28,6 +29,26 @@ from autohub.specs.taxonomy import get_spec
 logger = logging.getLogger(__name__)
 
 TRIGRAM_MIN = 0.4
+# "7 seater", "7-seater", "6 seats", "8 STR": a seat count the question names.
+_SEAT_COUNT = re.compile(r"\b(\d{1,2})\s*-?\s*(?:seater|seats?|str)\b", re.IGNORECASE)
+_SEAT_INTENTS = frozenset({"spec_lookup", "comparison", "descriptive"})
+
+
+def with_seat_count(plan: QueryPlan, question: str) -> QueryPlan:
+    """Add the seat count the question names when the planner left it out (it sometimes does)."""
+    match = _SEAT_COUNT.search(question)
+    if (
+        match is None
+        or plan.intent not in _SEAT_INTENTS
+        or any(f.key == "seating_capacity" for f in plan.spec_filters)
+    ):
+        return plan
+    seats = PlanSpecFilter(
+        key="seating_capacity", op="eq", value=float(match.group(1)), value_max=None, text=None
+    )
+    return plan.model_copy(update={"spec_filters": [*plan.spec_filters, seats]})
+
+
 MAX_VARIANTS_PER_MODEL = 40
 
 
@@ -227,7 +248,7 @@ def understand(db: Session, provider: LLMProvider, question: str, context: Assis
         schema=QueryPlan,
         max_output_tokens=2048,
     )
-    resolved = resolve(db, result.value, context)
+    resolved = resolve(db, with_seat_count(result.value, question), context)
     if resolved.brand_ids and resolved.structured is not None and not resolved.model_ids:
         resolved.structured.filters.model_ids = list(
             db.execute(select(VehicleModel.id).where(VehicleModel.brand_id.in_(resolved.brand_ids))).scalars()

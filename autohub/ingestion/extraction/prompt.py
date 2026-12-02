@@ -18,7 +18,8 @@ PROMPT_BASE_VERSION = "v2.4"
 # re-extracted nor skipped by the writer.
 # v2.4-8e1ab811: before rule 12 (several values per key); its runs keep their values, and a
 # brochure that needs every condition is extracted again by name (tools.reextract --force).
-EQUIVALENT_PROMPT_VERSIONS = ("v2.3-d97f8d97", "v2.4-8e1ab811")
+# v2.4-69d6d528: before the heading-unit sentence in rule 3; its runs stay current.
+EQUIVALENT_PROMPT_VERSIONS = ("v2.3-d97f8d97", "v2.4-8e1ab811", "v2.4-69d6d528")
 
 
 def _describe(spec: SpecDef) -> str:
@@ -45,7 +46,7 @@ SYSTEM_RULES = """You extract vehicle specifications from an official manufactur
 Rules:
 1. Use only what the brochure states. Never use outside knowledge, never estimate, never fill gaps.
 2. Use only the keys in the allowed list, and only for exactly that specification. If the brochure item is a different (even related) feature, skip it. Example: "Rear wiper & washer" is NOT rain_sensing_wipers.
-3. Copy numeric and text values verbatim with their unit as printed (e.g. "1197 cc", "61 kW (83 PS) @ 6000 r/min"). Do not convert units.
+3. Copy numeric and text values verbatim with their unit as printed (e.g. "1197 cc", "61 kW (83 PS) @ 6000 r/min"). Do not convert units. When the unit is printed only in the row or column heading (e.g. "Fuel Tank Capacity (L)"), put that unit in unit.
 4. Feature keys: value must be exactly "Yes", "No" or "Optional", with status present / not_available / optional.
 5. variants: one entry per purchasable configuration. When a trim is offered with several powertrains (fuel, transmission, drivetrain) or seating layouts, output one entry for each, and make name the full configuration name including those parts, e.g. "AX7 TECH 6 STR Diesel AWD AT". No two entries may have the same name. Always fill fuel_type and transmission.
 6. Finding the configurations: brochures usually print technical specifications in one column per engine or powertrain, and features in one column per trim. Engine columns are NOT the variant list. Take the trims from the feature table, the variant line-up or the availability matrix, then list every trim × powertrain combination the brochure says is offered. Every value goes under the configurations it applies to (see rule 9 for how).

@@ -17,6 +17,14 @@ def format_number(value: Decimal | float | int) -> str:
     return format(number.normalize(), "f")
 
 
+def _shown(value: Decimal | float | int | str) -> str:
+    """A stored figure for display: at most two decimals (73.4 PS is stored as 53.9856 kW)."""
+    number = Decimal(str(value))
+    if number.as_tuple().exponent < -2:  # type: ignore[operator]
+        number = number.quantize(Decimal("0.01"))
+    return format_number(number)
+
+
 def format_spec_value(
     *,
     data_type: str,
@@ -39,18 +47,18 @@ def format_spec_value(
     if conditional_values and data_type == "number":
         return "; ".join(_conditional(item, unit) for item in conditional_values)
     if value_num is not None:
-        number = format_number(value_num)
+        number = _shown(value_num)
         if value_num_max is not None and value_num_max != value_num:
-            number = f"{number}–{format_number(value_num_max)}"
+            number = f"{number}–{_shown(value_num_max)}"
         return f"{number} {unit}" if unit else number
     return value_text or ""
 
 
 def _conditional(item: dict[str, Any], unit: str | None) -> str:
     """One value of several: "332 l (Rear seat folded)"."""
-    number = format_number(Decimal(str(item["value"])))
+    number = _shown(item["value"])
     if item.get("value_max") not in (None, item["value"]):
-        number = f"{number}–{format_number(Decimal(str(item['value_max'])))}"
+        number = f"{number}–{_shown(item['value_max'])}"
     shown_unit = item.get("unit") or unit
     text = f"{number} {shown_unit}" if shown_unit else number
     return f"{text} ({item['condition']})" if item.get("condition") else text
