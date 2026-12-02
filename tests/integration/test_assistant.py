@@ -275,7 +275,10 @@ def test_out_of_scope_and_no_data_use_fixed_answers_without_generation(
     reply = ask(
         db, "Boot space of the Zeta 9000?", context=AssistantContext(), provider=provider, embedder=None
     )
-    assert reply.answer.segments[0].text == NO_DATA_TEXT and len(provider.calls) == 1
+    # An unknown car is named as outside the catalogue (2026-12-02), not given the generic no-data text.
+    text = reply.answer.segments[0].text
+    assert text != NO_DATA_TEXT and '"Zeta 9000" is not in AutoHub\'s catalogue' in text
+    assert len(provider.calls) == 1
     assert any("Zeta 9000" in m for m in reply.answer.missing)
 
 

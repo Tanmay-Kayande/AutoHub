@@ -21,6 +21,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from autohub.assistant.intent import ResolvedPlan, understand
@@ -34,6 +35,7 @@ from autohub.assistant.schemas import (
     AssistantContext,
     Evidence,
 )
+from autohub.db.models import Brand
 from autohub.search.embedder import EmbeddingProvider
 
 logger = logging.getLogger(__name__)
@@ -50,6 +52,20 @@ OUT_OF_SCOPE_TEXT = (
     "comparisons and which models fit your needs."
 )
 NO_DATA_TEXT = "AutoHub's data does not contain the information needed to answer this."
+# Intents about named cars; with no car resolved there is nothing to answer from.
+VEHICLE_INTENTS = frozenset({"spec_lookup", "comparison"})
+
+
+def not_in_catalogue_text(db: Session, names: list[str]) -> str:
+    brands = list(
+        db.execute(select(Brand.name).where(Brand.is_active.is_(True)).order_by(Brand.name)).scalars()
+    )
+    subject = ", ".join(f'"{n}"' for n in names) if names else "The car you asked about"
+    verb = "is" if len(names) <= 1 else "are"
+    return (
+        f"{subject} {verb} not in AutoHub's catalogue, so I have no data on it. "
+        f"AutoHub covers {', '.join(brands)}."
+    )
 
 
 @dataclass
@@ -151,6 +167,15 @@ def ask(
     resolved = understand(db, provider, question, context)
     if resolved.intent == "out_of_scope":
         reply = _fixed("out_of_scope", OUT_OF_SCOPE_TEXT, [], resolved)
+    elif (
+        not resolved.model_ids
+        and not resolved.variant_ids
+        and (resolved.unresolved or (resolved.intent in VEHICLE_INTENTS and not resolved.brand_ids))
+        and resolved.intent in VEHICLE_INTENTS | {"descriptive"}
+    ):
+        # A named car that is not in the catalogue (or a name the planner could not place).
+        notes = [e for e in retrieve(db, resolved, question, embedder) if e.kind == "note"]
+        reply = _fixed(resolved.intent, not_in_catalogue_text(db, resolved.unresolved), notes, resolved)
     else:
         evidence = retrieve(db, resolved, question, embedder)
         facts = [e for e in evidence if e.kind != "note"]
