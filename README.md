@@ -4,11 +4,11 @@ AutoHub is a car research platform built on specifications taken from official m
 
 **Stack:** Python 3.13 · FastAPI · SQLAlchemy 2 · PostgreSQL 18 with pgvector · Alembic · Gemini (`gemini-3.5-flash` extraction, `gemini-3.5-flash-lite` assistant, `gemini-embedding-001` embeddings; AI Studio or Vertex AI) · Playwright (crawling) · Next.js 15 + Tailwind 4 (frontend).
 
-**Catalogue today:** 8 brands (Honda, Hyundai, Kia, Mahindra, Maruti Suzuki, MG, Tata, Toyota) · 88 models · 1,173 active variants · about 57,000 spec values from 114 brochure versions · 114 spec definitions.
+**Catalogue today:** 11 brands (Honda, Hyundai, Kia, Mahindra, Maruti Suzuki, MG, Nissan, Renault, Tata, Toyota, Volkswagen) · 100 models · 1,299 active variants · about 73,000 spec values from 130 brochure versions · 114 spec definitions.
 
 ## What it does
 
-- **Ingestion.** Brand adapters (Honda, Hyundai, Kia, Mahindra, Maruti Suzuki, MG, Tata, Toyota) discover brochure PDFs on official sites under a polite crawl policy: `robots.txt`, per-host spacing, official domains only, TLS always verified. Downloads use conditional GET and a content-addressed store, so an unchanged brochure is never fetched or processed twice. Adapters also read each brand's published ex-showroom price range per model.
+- **Ingestion.** Brand adapters (Honda, Hyundai, Kia, Mahindra, Maruti Suzuki, MG, Nissan, Renault, Tata, Toyota, Volkswagen) discover brochure PDFs on official sites under a polite crawl policy: `robots.txt`, per-host spacing, official domains only, TLS always verified. Downloads use conditional GET and a content-addressed store, so an unchanged brochure is never fetched or processed twice. Adapters also read each brand's published ex-showroom price range per model.
 - **Extraction.** Each new brochure version is sent to the LLM with a schema built from the spec taxonomy (114 definitions). Values are normalised to canonical units and written under a guarded rule: a weaker or emptier source never overwrites a better value, and every replacement is kept in history.
   - A brochure too large for one answer (Tata Harrier, Safari) is extracted in parts: the variant list first, then batches of variants, merged into one run.
   - A PDF over Gemini's 50 MB limit is sent as its page text; the same file published under two links is extracted once.
@@ -17,7 +17,8 @@ AutoHub is a car research platform built on specifications taken from official m
 - **Catalogue API.** Brands, models, variants, specs grouped by category, side-by-side comparison, news, images, plus admin endpoints for curation and pipeline runs.
 - **Search.** Structured filters (fuel, transmission, price, any numeric spec), keyword, semantic (pgvector) and hybrid ranking (reciprocal rank fusion).
 - **Assistant.** Turns a question into a validated query plan, retrieves evidence from the catalogue and brochure pages, and answers with citations. Anything the data doesn't contain is reported as missing rather than guessed.
-  - A question about a fuel, gearbox or seat count is answered from the variants that have it; when none do, the answer says so ("The Bolero is sold only as a diesel") instead of reporting a data gap.
+  - A question about a fuel, gearbox or seat count is answered from the variants that have it; when none do, the answer says so ("The Bolero is sold only as a diesel") instead of reporting a data gap. A fuel or seat count named in the question is applied even when the planner leaves it out.
+  - Equivalent keys are read in place of each other (an EV's motor power and its maximum power), and a comparison states which car wins ("longer than").
   - A car outside the catalogue is named as not covered, with the list of covered brands.
   - Unit conversions (inches, feet, cm, PS, bhp) are computed in code and cited, never by the model.
   - Answers stream over SSE; logged-in users get private conversation history, and visitors without an account get two questions a day. See [Evaluation](#evaluation) for measured results.
@@ -134,7 +135,7 @@ To run a production build next to a running `next dev`, give it its own output f
 - **Frozen:** reports pin the sha256 of the gold set and grader, and saved answers are never re-scored.
 - **Held out:** `--holdout FILE` adds items kept outside git; they are scored separately and their questions and answers are never printed.
 
-52 visible items cover all eight brands: lookups, typos and Hinglish, near-identical model names, false premises, cars outside the catalogue, prompt injection, follow-ups, unit conversion and specs printed more than once. A further 14 items are held out.
+82 visible items cover all eleven brands: lookups, typos and Hinglish, near-identical model names, false premises, cars outside the catalogue, prompt injection, follow-ups, unit conversion and specs printed more than once. A further 108 items are held out; none of the v2.5 fixes was tuned on them.
 
 Results on 2 Dec 2026 (`gemini-3.5-flash-lite`, dev catalogue, 0 errors):
 
@@ -142,8 +143,10 @@ Results on 2 Dec 2026 (`gemini-3.5-flash-lite`, dev catalogue, 0 errors):
 |---|---|---|---|
 | Before the v2.4 fixes | 37/50 (74%) | 74% | – |
 | v2.4 | 63/66 (95%) | 51/52 (98%) | 12/14 (86%) |
+| v2.4 code, larger sets (eight brands) | 153/166 (92%) | 62/66 (94%) | 91/100 (91%) |
+| v2.5 (eleven brands) | 178/190 (94%) | 81/82 (99%) | 97/108 (89.8%) |
 
-The remaining failures: a 7-seater question about a 5-seat car (held out), a battery-specific power figure (held out, abstained), and a CNG tank printed without a unit (abstained; the parser does not assume units). Median latency is 2.7 s (p90 3.1 s) at about 5,400 tokens per question.
+In v2.5 the original 100 held-out items score the same as before (91), and the eight new-brand held-out items score 6/8. The remaining failures are mostly held-out items on engine-specific figures, specs printed more than once, unit conversion and comparisons, plus two new-brand abstentions (a fuel tank and a power figure asked in kW). The one visible failure is the Virtus 1.5 TSI power, printed as "150 (110)" with its PS (kW) unit only in the table heading. Median latency is 2.7 s (p90 3.1 s) at about 5,400 tokens per question.
 
 The earlier evaluations (`tools.run_rag_eval`, 44 items, and `tools.run_adversarial_eval`) take their answers from the database at run time. They measure grounding and refusal, but they cannot catch a wrong stored value, so their scores are not a measure of correctness.
 
@@ -157,7 +160,8 @@ The earlier evaluations (`tools.run_rag_eval`, 44 items, and `tools.run_adversar
 
 - Extraction and embeddings are paid Gemini calls (Vertex AI or AI Studio). Runs are capped, and a prompt change re-extracts only the brochures named with `tools.reextract --force`.
 - The model page's key-spec tile shows the range of the main number only (Jimny boot: "219 l"); the variant spec table shows every value with its condition.
-- MG models have no prices: the MG adapter has no price source yet.
+- MG models have no prices: the MG adapter has no price source yet. The Nissan X-Trail has no price on Nissan's site.
+- Skoda is not covered: its brochures sit behind a lead form.
 - Some brochures list engine/gearbox combinations rather than trims (Tata Punch, Mahindra Thar), so those models show powertrain rows instead of trim names.
 - Tata models have no images yet; image search needs a SerpApi budget.
 - Tata's `cars.tatamotors.com` served an expired TLS certificate when last checked, and TLS verification is never disabled; the adapter uses the official `tata.cars` site instead.
