@@ -5,6 +5,7 @@ each run's output and writes nothing; ``write`` replays the stored outputs throu
 normal writer (including retiring superseded variants) and is a dry run unless ``--commit``.
 
     python -m tools.reextract extract [--brands kia,tata] [--models venue,thar] [--limit N]
+    python -m tools.reextract extract --models jimny --force   # extract again under the same prompt
     python -m tools.reextract write [--brands ...] [--report out.json]       # dry run
     python -m tools.reextract write [--brands ...] --commit
 
@@ -78,7 +79,16 @@ def extract(
     brands: list[str] | None,
     limit: int | None,
     models: list[str] | None = None,
+    *,
+    force: bool = False,
 ) -> int:
+    """Extract brochures that have no run under the current prompt and model.
+
+    ``force`` extracts the named ``models`` again even so (a fresh attempt at values a run
+    missed); it is refused without ``models`` so it can never re-extract a whole brand.
+    """
+    if force and not models:
+        raise ValueError("force needs --models, so it never re-extracts everything")
     provider = get_llm_provider(
         settings,
         model=settings.extraction_model,
@@ -95,7 +105,9 @@ def extract(
         if limit is not None and done >= limit:
             break
         brochure = version.brochure
-        if (brochure.brand_id, version.sha256) in seen or not extractor.needs_extraction(db, version):
+        if (brochure.brand_id, version.sha256) in seen or not (
+            force or extractor.needs_extraction(db, version)
+        ):
             continue
         seen.add((brochure.brand_id, version.sha256))
         outcome = extractor.extract(db, version)
@@ -198,8 +210,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--models", help="comma-separated model hints, e.g. Venue,Thar (default: all)")
     parser.add_argument("--limit", type=int, help="extract: at most this many brochures")
     parser.add_argument("--commit", action="store_true", help="write: apply the changes")
+    parser.add_argument("--force", action="store_true", help="extract: run the named --models again")
     parser.add_argument("--report", type=Path, help="write: save the per-brochure report as JSON")
     args = parser.parse_args(argv)
+    if args.force and (args.step != "extract" or not args.models):
+        print("--force is only for extract, with --models", file=sys.stderr)
+        return 2
     configure_logging()
     settings = get_settings()
     brands = [b for b in args.brands.split(",") if b.strip()] if args.brands else None
@@ -211,7 +227,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         db = get_session_factory()()
         try:
             if args.step == "extract":
-                return extract(db, settings, brands, args.limit, models)
+                return extract(db, settings, brands, args.limit, models, force=args.force)
             report = write(db, settings, brands, args.commit, models)
         finally:
             db.close()
