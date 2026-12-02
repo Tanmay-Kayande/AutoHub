@@ -215,7 +215,10 @@ def parse_quantity(
             tolerance = max(abs(first.value) * share, Decimal("0.5"))
             if abs(other.value - first.value) > tolerance:
                 return ParsedQuantity(original_unit=first.original_unit, flags=("multi_value",))
-        return first
+        # The figures agree: keep the one printed in the stored unit ("115 PS (85 kW)" -> 85 kW),
+        # not a conversion of the other one.
+        printed = (c for c in candidates if family.get(_norm_unit(c.original_unit) or "") == 1)
+        return next(printed, first)
 
     if bare_numbers and default_unit is not None:
         converted = convert(bare_numbers[0], default_unit, canonical_unit)
@@ -296,6 +299,12 @@ _UNSEPARATED_LABEL_RE = re.compile(r"(\d[^:,;/|]*?)\s+(?=[A-Z][A-Za-z]*(?:\s[A-Z
 # Every unit spelling the parser knows: a figure in a unit of another family ("6 300 rpm" in a
 # power value) is another quantity, never a unitless value of this one.
 _KNOWN_UNITS = frozenset(token for family in UNIT_FAMILIES.values() for token in family)
+
+
+def is_unit(token: str | None) -> bool:
+    """Whether ``token`` is a unit the parser knows ("kW", "PS", "Nm"), in any family."""
+    normalized = _norm_unit(token)
+    return normalized is not None and normalized in _KNOWN_UNITS
 
 
 def _condition_label(text: str, family: dict[str, Decimal]) -> str | None:

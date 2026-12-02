@@ -17,7 +17,14 @@ from autohub.ingestion.extraction.schema import ExtractedSpec
 from autohub.specs.formatting import format_number
 from autohub.specs.service import SpecValueInput
 from autohub.specs.taxonomy import SpecDef, get_spec
-from autohub.specs.units import ParsedQuantity, parse_at_rpm, parse_conditional, parse_feature, parse_quantity
+from autohub.specs.units import (
+    ParsedQuantity,
+    is_unit,
+    parse_at_rpm,
+    parse_conditional,
+    parse_feature,
+    parse_quantity,
+)
 
 CONFIDENCE_CLEAN = Decimal("0.90")
 CONFIDENCE_FLAGGED = Decimal("0.60")
@@ -39,9 +46,27 @@ class Provenance:
     source_type: str = "official_brochure"
 
 
+# A heading that names two units for a figure pair: "Max. Power PS (kW)" over "115 (85)".
+_PAIRED_UNIT = re.compile(r"^\s*([^\s()]+)\s*\(\s*([^\s()]+)\s*\)\s*$")
+_PAIRED_FIGURES = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*\(\s*(\d+(?:\.\d+)?)\s*\)\s*$")
+
+
+def _paired_unit(spec: ExtractedSpec) -> re.Match[str] | None:
+    pair = _PAIRED_UNIT.match(spec.unit or "")
+    return pair if pair and is_unit(pair[1]) and is_unit(pair[2]) else None
+
+
 def _text_with_unit(spec: ExtractedSpec) -> str:
     value = spec.value.strip()
     unit = (spec.unit or "").strip()
+    pair = _paired_unit(spec)
+    if pair is not None:
+        core = re.sub(re.escape(unit), " ", value, flags=re.IGNORECASE).strip()
+        figures = _PAIRED_FIGURES.match(core)
+        if figures is None:
+            return core  # not exactly one figure per unit: which unit is which is not assumed
+        # "115 PS (85 kW)": the parser checks that the two agree.
+        return f"{figures[1]} {pair[1]} ({figures[2]} {pair[2]})"
     if unit and unit.lower() not in value.lower():
         return f"{value} {unit}"
     return value
@@ -102,7 +127,8 @@ def normalize_spec(spec: ExtractedSpec, provenance: Provenance) -> SpecValueInpu
     base.value_num = parsed.value
     base.value_num_max = parsed.value_max
     base.unit = parsed.unit if parsed.value is not None else None
-    base.original_unit = parsed.original_unit or base.original_unit
+    if _paired_unit(spec) is None:
+        base.original_unit = parsed.original_unit or base.original_unit
     base.flags = (*parsed.flags, "conditional") if split else parsed.flags
     if parsed.value is None:
         # Keep the wording for display; the writer never lets this replace a number.
