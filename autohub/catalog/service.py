@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Sequence
 from decimal import Decimal
+from typing import Any
 
 from sqlalchemy import Select, case, exists, func, or_, select
 from sqlalchemy.orm import Session, joinedload, selectinload
@@ -222,8 +223,43 @@ def _key_spec_ranges(db: Session, model_ids: Sequence[int]) -> dict[int, list[Ke
         .group_by(ModelGeneration.model_id, SpecDefinition.id)
         .order_by(SpecDefinition.category_id, SpecDefinition.sort_order)
     ).all()
+    ranges: dict[tuple[int, str], list[Any]] = {
+        (model_id, key): [name, unit, low, high] for model_id, key, name, unit, low, high in rows
+    }
+    order = [(r[0], r[1]) for r in rows]
+    # Values printed per condition (boot with seats up / folded, petrol / CNG tank) widen the range,
+    # including specs that keep no single main number.
+    for model_id, key, name, unit, values in db.execute(
+        select(
+            ModelGeneration.model_id,
+            SpecDefinition.key,
+            SpecDefinition.name,
+            SpecDefinition.canonical_unit,
+            VariantSpec.conditional_values,
+        )
+        .join(Variant, Variant.generation_id == ModelGeneration.id)
+        .join(VariantSpec, VariantSpec.variant_id == Variant.id)
+        .join(SpecDefinition, SpecDefinition.id == VariantSpec.spec_definition_id)
+        .where(
+            ModelGeneration.model_id.in_(model_ids),
+            SpecDefinition.is_key_spec,
+            VariantSpec.conditional_values.is_not(None),
+            VariantSpec.status == "present",
+        )
+        .order_by(SpecDefinition.category_id, SpecDefinition.sort_order)
+    ).all():
+        numbers = [Decimal(str(v["value"])) for v in values or [] if (v.get("unit") or unit) == unit]
+        if not numbers:
+            continue
+        entry = ranges.get((model_id, key))
+        if entry is None:
+            ranges[(model_id, key)] = [name, unit, min(numbers), max(numbers)]
+            order.append((model_id, key))
+        else:
+            entry[2], entry[3] = min(entry[2], *numbers), max(entry[3], *numbers)
     result: dict[int, list[KeySpecRange]] = defaultdict(list)
-    for model_id, key, name, unit, low, high in rows:
+    for model_id, key in order:
+        name, unit, low, high = ranges[(model_id, key)]
         number = format_number(low) if low == high else f"{format_number(low)}–{format_number(high)}"
         result[model_id].append(
             KeySpecRange(
