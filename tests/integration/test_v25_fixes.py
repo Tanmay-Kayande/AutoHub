@@ -78,3 +78,27 @@ def test_key_spec_tile_includes_values_printed_per_condition(client: Any, db: Se
 def test_extraction_takes_a_unit_printed_only_in_the_heading_without_reextracting_everything() -> None:
     assert "heading" in system_prompt()
     assert "v2.4-69d6d528" in current_prompt_versions()  # runs under the previous prompt stay current
+
+
+# ---------------------------------------------------------------- equivalent spec keys
+def test_motor_power_falls_back_to_maximum_power_and_back(db: Session) -> None:
+    from autohub.assistant.intent import resolve
+    from autohub.assistant.retrieval import retrieve
+    from autohub.assistant.schemas import QueryPlan
+
+    model = make_model(db, make_brand(db, "Kappa"), "Volt")
+    make_variant(db, model, "LR 51.4 kWh", fuel_type="electric", transmission_type="single_speed",
+                 specs={"max_power": 126})  # fmt: skip
+    for asked in ("motor_power", "max_power"):
+        resolved = resolve(
+            db, QueryPlan.model_validate(plan(models=["Volt"], spec_keys=[asked])), AssistantContext()
+        )
+        texts = [e.text for e in retrieve(db, resolved, "Volt long range power?", None)]
+        assert any("Maximum power: 126 kW" in t for t in texts), texts
+        assert not any("not recorded" in t for t in texts), texts
+
+
+def test_answer_rules_ask_for_a_comparison_verdict() -> None:
+    from autohub.assistant.prompts import ANSWER_RULES
+
+    assert "comparison" in ANSWER_RULES.lower() and "longer than" in ANSWER_RULES

@@ -130,6 +130,15 @@ def _source(db: Session, row: VariantSpec) -> dict[str, Any]:
     return source
 
 
+# Keys brochures use for the same figure: an EV's power may be stored as motor or maximum power.
+SIBLING_KEYS = {
+    "motor_power": "max_power",
+    "max_power": "motor_power",
+    "motor_torque": "max_torque",
+    "max_torque": "motor_torque",
+}
+
+
 def add_spec_evidence(
     db: Session,
     builder: EvidenceBuilder,
@@ -140,8 +149,9 @@ def add_spec_evidence(
 ) -> None:
     if not variant_ids or not keys:
         return
+    wanted = {*keys, *(SIBLING_KEYS[k] for k in keys if k in SIBLING_KEYS)}
     definitions = {
-        d.key: d for d in db.execute(select(SpecDefinition).where(SpecDefinition.key.in_(keys))).scalars()
+        d.key: d for d in db.execute(select(SpecDefinition).where(SpecDefinition.key.in_(wanted))).scalars()
     }
     labels = _labels(db, variant_ids)
     rows = {
@@ -162,6 +172,10 @@ def add_spec_evidence(
             if definition is None:
                 continue
             row = rows.get((variant_id, definition.id))
+            sibling = definitions.get(SIBLING_KEYS.get(key, ""))
+            if row is None and sibling is not None and (variant_id, sibling.id) in rows:
+                # The same figure stored under the equivalent key ("Motor power" -> "Maximum power").
+                definition, row = sibling, rows[(variant_id, sibling.id)]
             if row is None:
                 if note_missing:
                     builder.add(
