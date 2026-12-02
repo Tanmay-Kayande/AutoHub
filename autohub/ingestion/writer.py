@@ -27,6 +27,7 @@ from sqlalchemy.orm import Session
 
 from autohub.catalog.slugs import slugify, unique_slug
 from autohub.catalog.vocab import (
+    fuel_with_name,
     normalize_body_type,
     normalize_drivetrain,
     normalize_fuel_type,
@@ -308,7 +309,7 @@ def _current_generation(db: Session, model: VehicleModel) -> ModelGeneration:
 
 
 def _codes(extracted: ExtractedVariant) -> tuple[str | None, str | None]:
-    fuel = normalize_fuel_type(extracted.fuel_type) or normalize_fuel_type(extracted.name)
+    fuel = fuel_with_name(normalize_fuel_type(extracted.fuel_type), extracted.name)
     transmission = normalize_transmission_type(extracted.transmission) or normalize_transmission_type(
         extracted.name
     )

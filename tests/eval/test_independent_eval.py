@@ -332,3 +332,13 @@ def test_roxx_seat_correction_is_recognised() -> None:
         missing=("The evidence does not mention a 7 seater.",),
     )
     assert grade(gap, item.expect).outcome == "wrong"
+
+
+def test_engine_speed_and_angle_units() -> None:
+    # v2.6: gold items for engine speed and approach/departure angles.
+    assert numbers("Max output 139 kW @ 6600 rpm", "rpm") == [6600]
+    assert numbers("peak power at 6,600 r/min", "rpm") == [6600]
+    assert numbers("Approach angle: 29.2° and departure 25.2 degrees", "deg") == [29.2, 25.2]
+    assert numbers("Approach angle 26.5◦", "deg") == [26.5]
+    assert numbers("0.51 rad / 0.44 radians", "rad") == [0.51, 0.44]
+    assert numbers("the radar and radiator grille", "rad") == []

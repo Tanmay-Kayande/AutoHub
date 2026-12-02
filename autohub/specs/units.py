@@ -50,9 +50,18 @@ UNIT_FAMILIES: dict[str, dict[str, Decimal]] = {
     "km": {"km": _D(1), "kms": _D(1)},
     "km/h": {"km/h": _D(1), "kmph": _D(1), "kph": _D(1), "km/hr": _D(1)},
     "s": {"s": _D(1), "sec": _D(1), "secs": _D(1), "second": _D(1), "seconds": _D(1)},
-    "rpm": {"rpm": _D(1), "r/min": _D(1)},
+    # Toyota prints engine speed in revolutions per second ("110 s-1" is 6600 rpm).
+    "rpm": {"rpm": _D(1), "r/min": _D(1), "s-1": _D(60), "s⁻¹": _D(60)},
     "inch": {"inch": _D(1), "inches": _D(1), "in": _D(1), '"': _D(1), "”": _D(1), "cm": _D("0.3937007874")},
-    "deg": {"deg": _D(1), "°": _D(1), "degree": _D(1), "degrees": _D(1)},
+    # "◦" (white bullet) is how some brochures print the degree sign.
+    "deg": {
+        "deg": _D(1),
+        "°": _D(1),
+        "◦": _D(1),
+        "degree": _D(1),
+        "degrees": _D(1),
+        "rad": _D("57.29577951"),
+    },
     "stars": {"stars": _D(1), "star": _D(1)},
 }
 
@@ -62,15 +71,22 @@ _NOTE_UNITS = {"km/kg": "unit_km_per_kg"}
 _NUMBER = r"\d+(?:\.\d+)?"
 _RANGE_SEP = r"\s*(?:-|–|—|~|to)\s*"  # Hyundai writes rpm ranges as "1500~3 500"
 # unit token: letters, '/', '³', '°', '"', '-', '.' (e.g. "r/min", "kg-m", "km/l")
-_UNIT = r"[A-Za-z°\"”³][A-Za-z0-9°\"”³/\-.]*"
+_UNIT = r"[A-Za-z°◦\"”³][A-Za-z0-9°◦\"”³⁻¹/\-.]*"
 _QUANTITY_RE = re.compile(
     rf"(?P<lo>{_NUMBER})(?:{_RANGE_SEP}(?P<hi>{_NUMBER}))?\s*(?P<unit>{_UNIT})?",
 )
 _AT_RPM_RE = re.compile(
     # The unit is optional: brochures also write "@ 1250-3000 (with MT)".
-    rf"@\s*(?P<lo>{_NUMBER})(?:{_RANGE_SEP}(?P<hi>{_NUMBER}))?(?:\s*(?:rpm|r/min))?",
+    rf"@\s*(?P<lo>{_NUMBER})(?:{_RANGE_SEP}(?P<hi>{_NUMBER}))?(?:\s*(?P<unit>rpm|r/min|s-1|s⁻¹))?",
     re.IGNORECASE,
 )
+# "1155kg ~ 1185kg", "73.3 s-1 - 86.6 s-1": one range with its unit printed on both ends.
+_UNIT_RANGE_RE = re.compile(
+    rf"({_NUMBER})\s*({_UNIT})\s*(?:-|–|—|~|to)\s*({_NUMBER})\s*\2(?![A-Za-z0-9])", re.IGNORECASE
+)
+# Two figures in different units of one family are the same output restated when they agree
+# within this share; brochures convert loosely ("126 kW (172.992 HP)" is 2.4 % off).
+_RESTATED_TOLERANCE = Decimal("0.03")
 _THOUSANDS_RE = re.compile(r"(?<=\d),(?=\d{3}\b)")
 # "3 815 mm" (Hyundai's thin-space grouping): a 1-3 digit group, one space, then exactly three
 # digits that end the number. "37 CNG", "6 360" inside words and decimals are left alone.
@@ -99,7 +115,7 @@ def _clean_number_text(text: str) -> str:
 def _norm_unit(token: str | None) -> str | None:
     if not token:
         return None
-    return token.strip().rstrip(".,;:)").lower().replace(" ", "") or None
+    return token.strip().rstrip(".,;:)/").lower().replace(" ", "") or None
 
 
 def _q(value: Decimal) -> Decimal:
@@ -160,6 +176,7 @@ def parse_quantity(
 
     # Ignore "@ 3750 rpm" style qualifiers unless rpm itself is being parsed.
     search_text = cleaned if canonical_unit == "rpm" else _AT_RPM_RE.sub(" ", cleaned)
+    search_text = _UNIT_RANGE_RE.sub(r"\1-\3 \2", search_text)
 
     candidates: list[ParsedQuantity] = []
     bare_numbers: list[Decimal] = []
@@ -182,7 +199,7 @@ def parse_quantity(
                 value=_q(low * factor),
                 value_max=_q(high * factor) if high is not None else None,
                 unit=canonical_unit,
-                original_unit=(match.group("unit") or "").rstrip(".,;:)"),
+                original_unit=(match.group("unit") or "").rstrip(".,;:)/"),
                 flags=tuple(flags),
             )
         )
@@ -192,7 +209,10 @@ def parse_quantity(
         assert first.value is not None
         for other in candidates[1:]:
             assert other.value is not None
-            tolerance = max(abs(first.value) * Decimal("0.02"), Decimal("0.5"))
+            share = Decimal("0.02")
+            if _norm_unit(other.original_unit) != _norm_unit(first.original_unit):
+                share = _RESTATED_TOLERANCE
+            tolerance = max(abs(first.value) * share, Decimal("0.5"))
             if abs(other.value - first.value) > tolerance:
                 return ParsedQuantity(original_unit=first.original_unit, flags=("multi_value",))
         return first
@@ -221,13 +241,16 @@ def parse_at_rpm(text: str | None) -> ParsedQuantity:
     matches = list(_AT_RPM_RE.finditer(_clean_number_text(str(text))))
     if not matches:
         return ParsedQuantity(flags=("no_number",))
-    spans = {(m.group("lo"), m.group("hi")) for m in matches}
+    factor = {"s-1": _D(60), "s⁻¹": _D(60)}
+    spans = {
+        (m.group("lo"), m.group("hi"), factor.get((m.group("unit") or "").lower(), _D(1))) for m in matches
+    }
     if len(spans) > 1:
         return ParsedQuantity(flags=("multi_value",))
-    low, high = next(iter(spans))
+    low, high, scale = next(iter(spans))
     return ParsedQuantity(
-        value=_q(Decimal(low)),
-        value_max=_q(Decimal(high)) if high else None,
+        value=_q(Decimal(low) * scale),
+        value_max=_q(Decimal(high) * scale) if high else None,
         unit="rpm",
         original_unit="rpm",
         flags=("range",) if high else (),
@@ -268,6 +291,11 @@ _AT_QUALIFIER_RE = re.compile(
     rf"@\s*{_NUMBER}(?:{_RANGE_SEP}{_NUMBER})?\s*(?:rpm|r/min|s-1|s⁻¹)?", re.IGNORECASE
 )
 _LABEL_PUNCT_RE = re.compile(r"\s*[:\-–—]\s*")
+# "Petrol: 61 kW @ 6000 rpm CNG: 50.5 kW": a new "Label:" after a figure, with no separator.
+_UNSEPARATED_LABEL_RE = re.compile(r"(\d[^:,;/|]*?)\s+(?=[A-Z][A-Za-z]*(?:\s[A-Za-z]+)?\s*:\s*\d)")
+# Every unit spelling the parser knows: a figure in a unit of another family ("6 300 rpm" in a
+# power value) is another quantity, never a unitless value of this one.
+_KNOWN_UNITS = frozenset(token for family in UNIT_FAMILIES.values() for token in family)
 
 
 def _condition_label(text: str, family: dict[str, Decimal]) -> str | None:
@@ -298,7 +326,8 @@ def parse_conditional(
     family = UNIT_FAMILIES[canonical_unit]
     parts: list[tuple[Decimal, Decimal | None, str | None, str | None]] = []
     shared_unit: str | None = None
-    for segment in _CONDITION_SPLIT_RE.split(_clean_number_text(str(text))):
+    cleaned = _UNSEPARATED_LABEL_RE.sub(r"\1, ", _clean_number_text(str(text)))
+    for segment in _CONDITION_SPLIT_RE.split(cleaned):
         code = _CODE_LABEL_RE.match(segment)
         prefix = code.group("label") if code else ""
         body = segment[code.end() :] if code else segment
@@ -306,6 +335,8 @@ def parse_conditional(
         if match is None:
             continue
         token = _norm_unit(match.group("unit"))
+        if token is not None and token not in family and token in _KNOWN_UNITS:
+            continue
         if token is not None and token in family:
             shared_unit = shared_unit or token
             rest = body[: match.start()] + " " + body[match.end() :]

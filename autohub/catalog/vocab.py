@@ -14,10 +14,17 @@ def _has(text: str, *patterns: str) -> bool:
     return any(re.search(p, text) for p in patterns)
 
 
+# A mild hybrid ("Smart Hybrid", "mHEV", Suzuki's "SHVS") is driven by its engine alone: it
+# keeps the engine's fuel code, so its wording is removed before looking for "hybrid".
+_MILD_HYBRID = re.compile(r"mild[\s-]*hybrid|smart[\s-]*hybrid|\bmhev\b|\bshvs\b")
+# Codes a variant name may refine: "S Hybrid e-Drive" with a fuel cell that says only "Petrol".
+_NAMED_ELECTRIFIED = ("hybrid", "phev")
+
+
 def normalize_fuel_type(raw: str | None) -> str | None:
     if not raw:
         return None
-    text = raw.lower()
+    text = _MILD_HYBRID.sub(" ", raw.lower())
     found: list[str] = []
     if _has(text, r"plug[\s-]*in", r"\bphev\b"):
         found.append("phev")
@@ -36,6 +43,19 @@ def normalize_fuel_type(raw: str | None) -> str | None:
     if _has(text, r"petrol", r"gasoline") and not {"phev", "hybrid", "cng", "lpg", "flex_fuel"} & set(found):
         found.append("petrol")
     return found[0] if len(found) == 1 else None
+
+
+def fuel_with_name(fuel: str | None, name: str | None) -> str | None:
+    """``fuel`` (a code), refined by a strong hybrid or plug-in hybrid named in the variant name.
+
+    Brochures often print only the engine's fuel ("Petrol") for a strong hybrid and put "Hybrid"
+    in the variant name. Only petrol/diesel are refined; a fuel named in the name is used when
+    ``fuel`` is unknown.
+    """
+    named = normalize_fuel_type(name)
+    if fuel in ("petrol", "diesel") and named in _NAMED_ELECTRIFIED:
+        return named
+    return fuel or named
 
 
 def normalize_transmission_type(raw: str | None) -> str | None:
