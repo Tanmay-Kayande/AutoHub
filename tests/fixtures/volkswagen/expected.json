@@ -1,0 +1,32 @@
+{
+  "https://www.volkswagen.co.in/idhub/content/dam/onehub_pkw/importers/in/models/golf-gti/golf-gti-brochure.pdf": [
+    "Golf GTI",
+    "Golf GTI Brochure",
+    "https://www.volkswagen.co.in/en/models/golf-gti.html"
+  ],
+  "https://www.volkswagen.co.in/idhub/content/dam/onehub_pkw/importers/in/models/new-taigun/the-new-taigun-brochure.pdf": [
+    "Taigun",
+    "Taigun Brochure",
+    "https://www.volkswagen.co.in/en/models/taigun.html"
+  ],
+  "https://www.volkswagen.co.in/idhub/content/dam/onehub_pkw/importers/in/models/tayron/tayron-brochure.pdf": [
+    "Tayron",
+    "Tayron Brochure",
+    "https://www.volkswagen.co.in/en/models/tayron.html"
+  ],
+  "https://www.volkswagen.co.in/idhub/content/dam/onehub_pkw/importers/in/models/virtus/virtus-brochure.pdf": [
+    "Virtus",
+    "Virtus Brochure",
+    "https://www.volkswagen.co.in/en/models/virtus.html"
+  ],
+  "https://www.volkswagen.co.in/idhub/content/dam/onehub_pkw/importers/in/models/virtus/virtus-chrome-brochure.pdf": [
+    "Virtus",
+    "Virtus Chrome Brochure",
+    "https://www.volkswagen.co.in/en/models/virtus-chrome.html"
+  ],
+  "https://www.volkswagen.co.in/idhub/content/dam/onehub_pkw/importers/in/models/virtus/virtus-sport-brochure.pdf": [
+    "Virtus",
+    "Virtus Sport Brochure",
+    "https://www.volkswagen.co.in/en/models/virtus-sport.html"
+  ]
+}
