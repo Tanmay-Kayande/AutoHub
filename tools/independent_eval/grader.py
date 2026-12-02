@@ -53,6 +53,9 @@ UNIT_PATTERNS: dict[str, list[str]] = {
     ],
     "airbags": [_NUM + r"\s*(?:srs\s*)?airbags?\b", r"airbags?\s*(?::|-|=|is|are)\s*" + _NUM],
     "kmpl": [_NUM + r"\s*(?:km/?l|kmpl)\b"],
+    "nm": [_NUM + r"\s*nm\b"],
+    "km": [_NUM + r"\s*(?:km|kms|kilomet(?:re|er)s?)\b(?!\s*/|/)"],
+    "kg": [_NUM + r"\s*(?:kg|kgs|kilograms?)\b(?!\s*/|/|m)"],
 }
 UNITS = frozenset(UNIT_PATTERNS)
 

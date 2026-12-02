@@ -311,3 +311,12 @@ def test_seat_count_correction_is_recognised_but_a_data_gap_is_not() -> None:
     gap = ans("AutoHub's data does not contain the information needed to answer this.",
               missing=("The evidence does not contain information about a Jimny 7 seater.",))  # fmt: skip
     assert grade(gap, item.expect).outcome == "wrong"
+
+
+def test_torque_range_and_weight_units() -> None:
+    assert numbers("Max torque 478.5 Nm @ 1500 rpm", "nm") == [478.5]
+    assert numbers("253 Nm (25.8 kgm)", "nm") == [253]
+    assert numbers("ARAI range of 443 km per charge", "km") == [443]
+    assert numbers("top speed 180 km/h, mileage 20 km/l", "km") == []  # speed and mileage are not ranges
+    assert numbers("kerb weight 1,645 kg", "kg") == [1645]
+    assert numbers("26.6 km/kg and 25.8 kgm", "kg") == []
