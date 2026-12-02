@@ -102,3 +102,23 @@ def test_other_brands_are_left_alone(db: Session, setup: tuple[Settings, FakeLLM
     settings, provider = setup
     reextract.extract(db, settings, ["someone else"], None)
     assert provider.calls == [] and db.execute(select(ExtractionRun)).first() is None
+
+
+def test_force_extracts_named_models_again(db: Session, setup: tuple[Settings, FakeLLMProvider]) -> None:
+    settings, provider = setup
+    provider.answers.append(answer("LX", "ZX", "VX"))
+    reextract.extract(db, settings, None, None)
+    reextract.extract(db, settings, None, None, ["Model Q"], force=True)
+    runs = list(db.execute(select(ExtractionRun).order_by(ExtractionRun.id)).scalars())
+    assert len(provider.calls) == 2 and [r.status for r in runs] == ["succeeded", "succeeded"]
+    # Only the newest unwritten run is replayed by ``write``.
+    report = reextract.write(db, settings, None, commit=False)
+    assert [(r["run_id"], r["variants_created"]) for r in report] == [(runs[1].id, 3)]
+
+
+def test_force_needs_named_models(db: Session, setup: tuple[Settings, FakeLLMProvider]) -> None:
+    settings, provider = setup
+    with pytest.raises(ValueError, match="--models"):
+        reextract.extract(db, settings, None, None, None, force=True)
+    assert reextract.main(["extract", "--force"]) == 2
+    assert provider.calls == []

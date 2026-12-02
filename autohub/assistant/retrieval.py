@@ -9,8 +9,10 @@ answer reports it as missing instead of guessing.
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
+from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import select
@@ -176,6 +178,7 @@ def add_spec_evidence(
                 value_text=row.value_text,
                 value_bool=row.value_bool,
                 unit=row.unit,
+                conditional_values=row.conditional_values,
             )
             builder.add(
                 evidence_kind(row.source_type),
@@ -251,6 +254,165 @@ def _context_evidence(
             )
 
 
+# "Automatic" in everyday speech covers every two-pedal gearbox, single-speed EVs included.
+AUTOMATIC_FAMILY = frozenset({"automatic", "amt", "cvt", "dct", "single_speed"})
+_OPS: dict[str, Any] = {
+    "eq": lambda v, a, b: v == a,
+    "ne": lambda v, a, b: v != a,
+    "gt": lambda v, a, b: v > a,
+    "gte": lambda v, a, b: v >= a,
+    "lt": lambda v, a, b: v < a,
+    "lte": lambda v, a, b: v <= a,
+    "between": lambda v, a, b: a <= v <= (b if b is not None else a),
+}
+_OP_WORDS = {"eq": "", "ne": "other than ", "gt": "above ", "gte": "of at least ", "lt": "below ",
+             "lte": "of at most ", "between": "between "}  # fmt: skip
+
+
+def _wanted_transmissions(requested: Sequence[str]) -> set[str]:
+    wanted = {t.lower() for t in requested}
+    return wanted | AUTOMATIC_FAMILY if "automatic" in wanted else wanted
+
+
+def _join(words: Iterable[str]) -> str:
+    items = sorted(set(words))
+    return ", ".join(items[:-1]) + (" or " if len(items) > 1 else "") + items[-1] if items else ""
+
+
+def select_variants(
+    db: Session, builder: EvidenceBuilder, resolved: ResolvedPlan, model_ids: Sequence[int]
+) -> list[int]:
+    """Variants of ``model_ids`` that have the fuel, gearbox, drivetrain and spec values the question names.
+
+    For a model with no such variant a ``catalogue`` statement says so ("Bolero is not offered with
+    petrol; it is offered with: diesel"), and all its variants are used, so the answer can correct
+    the premise and still give the facts of what exists.
+    """
+    plan = resolved.plan
+    fuels = {f.lower() for f in plan.filters.fuel_type}
+    gearboxes = _wanted_transmissions(plan.filters.transmission_type)
+    drives = {d.lower() for d in plan.filters.drivetrain}
+    numeric = [f for f in plan.spec_filters if f.op in _OPS and f.value is not None]
+    if not (fuels or gearboxes or drives or numeric):
+        return _model_variants(db, model_ids)
+    rows = db.execute(
+        select(Variant.id, ModelGeneration.model_id, Variant.fuel_type, Variant.transmission_type,
+               Variant.drivetrain, Brand.name, VehicleModel.name)
+        .join(ModelGeneration, ModelGeneration.id == Variant.generation_id)
+        .join(VehicleModel, VehicleModel.id == ModelGeneration.model_id)
+        .join(Brand, Brand.id == VehicleModel.brand_id)
+        .where(ModelGeneration.model_id.in_(list(model_ids)), ModelGeneration.is_current.is_(True),
+               Variant.is_active.is_(True))
+        .order_by(Variant.id)
+    ).all()  # fmt: skip
+    definitions = {
+        d.key: d
+        for d in db.execute(
+            select(SpecDefinition).where(SpecDefinition.key.in_([f.key for f in numeric]))
+        ).scalars()
+    }
+    values: dict[tuple[int, str], Any] = {}
+    if definitions:
+        for variant_id, key, value in db.execute(
+            select(VariantSpec.variant_id, SpecDefinition.key, VariantSpec.value_num)
+            .join(SpecDefinition, SpecDefinition.id == VariantSpec.spec_definition_id)
+            .where(VariantSpec.variant_id.in_([r[0] for r in rows]), SpecDefinition.key.in_(definitions))
+        ).all():
+            if value is not None:
+                values[(variant_id, key)] = value
+
+    def meets(row: Any, item: Any) -> bool:
+        value = values.get((row[0], item.key))
+        return value is not None and bool(_OPS[item.op](float(value), item.value, item.value_max))
+
+    chosen: list[int] = []
+    for model_id in model_ids:
+        own = [r for r in rows if r[1] == model_id]
+        if not own:
+            continue
+        name = f"{own[0][5]} {own[0][6]}"
+        matching = own
+        if fuels:
+            have = [r for r in matching if (r[2] or "").lower() in fuels]
+            if not have:
+                offered = _join(r[2] for r in own if r[2])
+                builder.add("catalogue", f"{name} is not offered with {_join(fuels)} in AutoHub's catalogue; "
+                                         f"it is offered with: {offered}.", refs={"model_id": model_id})  # fmt: skip
+            matching = have or matching
+        if gearboxes:
+            have = [r for r in matching if (r[3] or "").lower() in gearboxes]
+            if not have:
+                asked = "an automatic gearbox" if gearboxes & AUTOMATIC_FAMILY else _join(gearboxes)
+                offered = _join(r[3] for r in own if r[3])
+                builder.add("catalogue", f"{name} is not offered with {asked} in AutoHub's catalogue; "
+                                         f"it is offered with: {offered}.", refs={"model_id": model_id})  # fmt: skip
+            matching = have or matching
+        if drives:
+            have = [r for r in matching if (r[4] or "").lower() in drives]
+            if not have:
+                offered = _join((r[4] or "").upper() for r in own if r[4]) or "no recorded drivetrain"
+                builder.add("catalogue", f"{name} is not offered with {_join(d.upper() for d in drives)} in "
+                                         f"AutoHub's catalogue; it is offered with: {offered}.",
+                            refs={"model_id": model_id})  # fmt: skip
+            matching = have or matching
+        for item in numeric:
+            definition = definitions.get(item.key)
+            if definition is None or item.value is None:
+                continue
+            have = [r for r in matching if meets(r, item)]
+            if not have:
+                recorded = sorted({values[(r[0], item.key)] for r in own if (r[0], item.key) in values})
+                bound = format_number(item.value) + (
+                    f" and {format_number(item.value_max)}" if item.op == "between" and item.value_max else ""
+                )
+                shown = ", ".join(format_number(v) for v in recorded) if recorded else "none"
+                builder.add("catalogue", f"No {name} variant in AutoHub has {definition.name} "
+                                         f"{_OP_WORDS[item.op]}{bound}; recorded values: {shown}.",
+                            refs={"model_id": model_id, "spec_key": item.key})  # fmt: skip
+            matching = have or matching
+        chosen.extend(r[0] for r in matching[:MAX_VARIANTS])
+    return chosen
+
+
+# Units a buyer may ask for, converted by code from the stored unit (never by the model).
+_CONVERSIONS = (
+    (
+        re.compile(r"\binch(?:es)?\b|\d\s*(?:\"|”)|\bin inches\b", re.I),
+        "mm",
+        "in",
+        Decimal("0.0393700787"),
+        1,
+    ),
+    (re.compile(r"\bfeet\b|\bfoot\b|\bft\b", re.I), "mm", "ft", Decimal("0.0032808399"), 2),
+    (re.compile(r"\bcm\b|\bcentimet(?:re|er)s?\b", re.I), "mm", "cm", Decimal("0.1"), 1),
+    (re.compile(r"\bps\b|\bmetric horsepower\b", re.I), "kW", "PS", Decimal("1.35962162"), 1),
+    (re.compile(r"\bb?hp\b|\bhorsepower\b", re.I), "kW", "bhp", Decimal("1.34102209"), 1),
+)
+_STORED = re.compile(r" — (?P<spec>[^:]+): (?P<value>\d+(?:\.\d+)?) (?P<unit>mm|kW)\b")
+
+
+def add_conversions(builder: EvidenceBuilder, question: str) -> None:
+    """Add "2498 mm = 98.3 in" lines for the units the question asks for, from the stated values."""
+    targets = [c for c in _CONVERSIONS if c[0].search(question)]
+    if not targets:
+        return
+    seen: set[tuple[str, str, str]] = set()
+    for item in list(builder.items):
+        if item.kind not in ("brochure_fact", "sourced"):
+            continue
+        match = _STORED.search(item.text)
+        if match is None:
+            continue
+        for _, source_unit, target, factor, places in targets:
+            if match["unit"] != source_unit or (match["spec"], match["value"], target) in seen:
+                continue
+            seen.add((match["spec"], match["value"], target))
+            converted = (Decimal(match["value"]) * factor).quantize(Decimal(1).scaleb(-places))
+            builder.add("catalogue", f"Unit conversion computed by AutoHub: {match['spec']} "
+                                     f"{match['value']} {source_unit} = {converted} {target}.",
+                        refs={"converted_from": item.id})  # fmt: skip
+
+
 def retrieve(
     db: Session, resolved: ResolvedPlan, question: str, embedder: EmbeddingProvider | None
 ) -> list[Evidence]:
@@ -300,25 +462,26 @@ def retrieve(
                 )
         return builder.items
 
-    variant_ids = list(resolved.variant_ids) or _model_variants(db, resolved.model_ids)
-    if intent == "spec_lookup":
-        _catalogue_evidence(db, builder, variant_ids[:MAX_VARIANTS])
-        add_spec_evidence(db, builder, variant_ids[:MAX_VARIANTS], resolved.spec_keys or _key_spec_keys(db))
-    elif intent == "comparison":
-        per_model = (
-            [_model_variants(db, [m], 3) for m in resolved.model_ids]
-            if not resolved.variant_ids
-            else [resolved.variant_ids]
-        )
-        chosen = [v for group in per_model for v in group][:MAX_VARIANTS]
-        _catalogue_evidence(db, builder, chosen)
-        add_spec_evidence(db, builder, chosen, resolved.spec_keys or _key_spec_keys(db))
-    elif intent == "descriptive":
-        _catalogue_evidence(db, builder, variant_ids[:4])
-        add_spec_evidence(
-            db, builder, variant_ids[:4], resolved.spec_keys or _key_spec_keys(db), note_missing=False
-        )
-        _context_evidence(db, builder, embedder, resolved.plan.semantic_query or question, resolved.model_ids)
-    elif intent == "general" and resolved.model_ids:
+    if intent not in ("spec_lookup", "comparison", "descriptive"):
+        if intent == "general" and resolved.model_ids:
+            _context_evidence(
+                db, builder, embedder, resolved.plan.semantic_query or question, resolved.model_ids
+            )
+        return builder.items
+    keys = resolved.spec_keys or _key_spec_keys(db)
+    if intent == "comparison":
+        chosen = list(resolved.variant_ids) or [
+            v for m in resolved.model_ids for v in select_variants(db, builder, resolved, [m])[:3]
+        ]
+        variant_ids = chosen[:MAX_VARIANTS]
+    else:
+        limit = MAX_VARIANTS if intent == "spec_lookup" else 4
+        variant_ids = (
+            list(resolved.variant_ids) or select_variants(db, builder, resolved, resolved.model_ids)
+        )[:limit]
+    _catalogue_evidence(db, builder, variant_ids)
+    add_spec_evidence(db, builder, variant_ids, keys, note_missing=intent != "descriptive")
+    add_conversions(builder, question)
+    if intent == "descriptive":
         _context_evidence(db, builder, embedder, resolved.plan.semantic_query or question, resolved.model_ids)
     return builder.items

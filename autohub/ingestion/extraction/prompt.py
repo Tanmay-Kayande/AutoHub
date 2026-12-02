@@ -16,7 +16,9 @@ PROMPT_BASE_VERSION = "v2.4"
 # Earlier versions whose runs stay current: v2.4 asks for the same values under the same
 # rules, only grouped by powertrain and trim (fewer output tokens). Their runs are neither
 # re-extracted nor skipped by the writer.
-EQUIVALENT_PROMPT_VERSIONS = ("v2.3-d97f8d97",)
+# v2.4-8e1ab811: before rule 12 (several values per key); its runs keep their values, and a
+# brochure that needs every condition is extracted again by name (tools.reextract --force).
+EQUIVALENT_PROMPT_VERSIONS = ("v2.3-d97f8d97", "v2.4-8e1ab811")
 
 
 def _describe(spec: SpecDef) -> str:
@@ -52,6 +54,7 @@ Rules:
 9. Where each value goes. A value identical for every variant goes once in common_specs. When the answer has powertrains and trims lists: put each value that depends on the engine or powertrain once under that powertrain (label it e.g. "1.2 Petrol 5MT"); put each value that depends on the trim once under that trim (label: the trim name as printed; an edition with its own feature values, e.g. "HX 5 Knight", is its own trim entry with all its values); give every variant its trim and powertrain label; and list under the variant only values specific to that exact configuration (e.g. a feature only the automatic has). When the answer has no powertrains or trims lists (a brochure done in parts), put every value under each variant it applies to.
 10. page is the 1-based PDF page number where you read the value.
 11. If the document has no specification or feature table, return contains_specifications=false and empty lists.
+12. Several values for one key: when the brochure prints a key more than once for different conditions (boot space with the rear seats up and folded, petrol and CNG tank, torque per gearbox, boot space by measuring method), output one entry per value with the same key and put the condition as printed in condition (e.g. "Rear seat folded", "CNG"). Never keep only one of them.
 """
 
 

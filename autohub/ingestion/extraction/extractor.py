@@ -220,17 +220,21 @@ class ExtractionOutcome:
 
 
 def _clean(specs: list[ExtractedSpec], unknown: list[str]) -> list[ExtractedSpec]:
-    """Drop unknown keys (recorded) and repeated keys (first one wins)."""
-    seen: set[str] = set()
+    """Drop unknown keys (recorded) and repeats of a key under the same condition (first one wins).
+
+    Entries of one key under different conditions ("Rear seat folded") are all kept.
+    """
+    seen: set[tuple[str, str]] = set()
     kept: list[ExtractedSpec] = []
     for spec in specs:
         key = spec.key.strip()
         if get_spec(key) is None:
             unknown.append(key)
             continue
-        if key in seen:
+        marker = (key, " ".join((spec.condition or "").casefold().split()))
+        if marker in seen:
             continue
-        seen.add(key)
+        seen.add(marker)
         kept.append(spec.model_copy(update={"key": key}))
     return kept
 

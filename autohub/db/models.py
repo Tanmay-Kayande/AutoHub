@@ -293,6 +293,9 @@ class VariantSpec(Base):
     value_bool: Mapped[bool | None] = mapped_column(Boolean)
     unit: Mapped[str | None] = mapped_column(Text)
     original_value: Mapped[str | None] = mapped_column(Text)
+    # Every value printed for this spec, each with its condition ("Petrol" 37 l, "CNG" 55 l;
+    # boot space with seats up / folded): [{value, value_max, unit, condition}]. value_num is the first.
+    conditional_values: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB)
     original_unit: Mapped[str | None] = mapped_column(Text)
     status: Mapped[str] = mapped_column(Text, nullable=False, server_default="present")
     source_type: Mapped[str] = mapped_column(Text, nullable=False)
@@ -332,6 +335,7 @@ class VariantSpecHistory(Base):
     value_bool: Mapped[bool | None] = mapped_column(Boolean)
     unit: Mapped[str | None] = mapped_column(Text)
     original_value: Mapped[str | None] = mapped_column(Text)
+    conditional_values: Mapped[list[dict[str, Any]] | None] = mapped_column(JSONB)
     status: Mapped[str] = mapped_column(Text, nullable=False)
     source_type: Mapped[str] = mapped_column(Text, nullable=False)
     brochure_version_id: Mapped[int | None] = mapped_column(Integer)

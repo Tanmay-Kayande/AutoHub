@@ -12,6 +12,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import Decimal
+from typing import Any
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
@@ -52,13 +53,21 @@ class SpecValueInput:
     source_url: str | None = None
     confidence: Decimal | None = None
     flags: tuple[str, ...] = ()
+    conditional_values: list[dict[str, Any]] | None = None
 
     @property
     def has_value(self) -> bool:
         return self.value_num is not None or self.value_bool is not None or bool(self.value_text)
 
     def comparable(self) -> tuple[object, ...]:
-        return (self.status, self.value_num, self.value_num_max, self.value_bool, (self.value_text or None))
+        return (
+            self.status,
+            self.value_num,
+            self.value_num_max,
+            self.value_bool,
+            (self.value_text or None),
+            (self.conditional_values or None),
+        )
 
 
 @dataclass
@@ -88,6 +97,7 @@ def _existing_comparable(row: VariantSpec) -> tuple[object, ...]:
         _norm(row.value_num_max),
         row.value_bool,
         (row.value_text or None),
+        (row.conditional_values or None),
     )
 
 
@@ -96,6 +106,7 @@ def _assign(row: VariantSpec, incoming: SpecValueInput, run_id: int | None, now:
     row.value_num_max = incoming.value_num_max
     row.value_text = incoming.value_text
     row.value_bool = incoming.value_bool
+    row.conditional_values = incoming.conditional_values or None
     row.unit = incoming.unit
     row.original_value = incoming.original_value
     row.original_unit = incoming.original_unit
@@ -189,6 +200,7 @@ def apply_spec_values(
                 value_num_max=current.value_num_max,
                 value_text=current.value_text,
                 value_bool=current.value_bool,
+                conditional_values=current.conditional_values,
                 unit=current.unit,
                 original_value=current.original_value,
                 status=current.status,
