@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from decimal import Decimal
+from typing import Any
 
 _STATUS_TEXT = {"not_applicable": "N/A", "not_available": "No", "optional": "Optional"}
 
@@ -24,6 +26,7 @@ def format_spec_value(
     value_text: str | None,
     value_bool: bool | None,
     unit: str | None,
+    conditional_values: Sequence[dict[str, Any]] | None = None,
 ) -> str:
     if status != "present":
         base = _STATUS_TEXT.get(status, status)
@@ -33,9 +36,21 @@ def format_spec_value(
             return value_text or "Yes"
         text = "Yes" if value_bool else "No"
         return f"{text} ({value_text})" if value_text else text
+    if conditional_values and data_type == "number":
+        return "; ".join(_conditional(item, unit) for item in conditional_values)
     if value_num is not None:
         number = format_number(value_num)
         if value_num_max is not None and value_num_max != value_num:
             number = f"{number}–{format_number(value_num_max)}"
         return f"{number} {unit}" if unit else number
     return value_text or ""
+
+
+def _conditional(item: dict[str, Any], unit: str | None) -> str:
+    """One value of several: "332 l (Rear seat folded)"."""
+    number = format_number(Decimal(str(item["value"])))
+    if item.get("value_max") not in (None, item["value"]):
+        number = f"{number}–{format_number(Decimal(str(item['value_max'])))}"
+    shown_unit = item.get("unit") or unit
+    text = f"{number} {shown_unit}" if shown_unit else number
+    return f"{text} ({item['condition']})" if item.get("condition") else text

@@ -1,5 +1,8 @@
 """Re-parse stored numeric specs that have wording but no number, after normaliser fixes.
 
+Wording that holds one value per condition ("Petrol: 37 L, CNG: 55 L") gets every value
+with its condition in ``conditional_values``; it keeps no main number.
+
 By default only rows with ``value_num IS NULL`` on number definitions are
 considered; the original wording is parsed again and, if a number now comes out,
 written back through the guarded writer (same source, so the old row goes to
@@ -65,19 +68,26 @@ def renormalize(db: Session, *, commit: bool, include_numbers: bool = False) -> 
             item,
             Provenance(brochure_version_id=row.brochure_version_id or 0, source_type=row.source_type),
         )
-        if (
+        new_number = (
             value is not None
             and value.value_num is not None
-            and (value.value_num, value.value_num_max)
-            != (
-                row.value_num,
-                row.value_num_max,
-            )
-        ):
+            and (value.value_num, value.value_num_max) != (row.value_num, row.value_num_max)
+        )
+        new_conditions = (
+            value is not None
+            and bool(value.conditional_values)
+            and value.conditional_values != row.conditional_values
+        )
+        if value is not None and (new_number or new_conditions):
             fixed[row.variant_id].append(value)
-            print(
-                f"variant {row.variant_id} {definition.key}: {row.original_value!r} -> {value.value_num} {value.unit}"
+            shown = (
+                f"{value.value_num} {value.unit}"
+                if new_number
+                else "; ".join(
+                    f"{c['value']} {c['unit']} ({c['condition']})" for c in value.conditional_values or []
+                )
             )
+            print(f"variant {row.variant_id} {definition.key}: {row.original_value!r} -> {shown}")
     written = 0
     if commit:
         for variant_id, values in fixed.items():

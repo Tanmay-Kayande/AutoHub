@@ -32,6 +32,7 @@ def display_of(row: VariantSpec) -> str:
         value_text=row.value_text,
         value_bool=row.value_bool,
         unit=row.unit,
+        conditional_values=row.conditional_values,
     )
 
 

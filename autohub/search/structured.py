@@ -329,6 +329,7 @@ def _values_for(
                 value_text=row.value_text,
                 value_bool=row.value_bool,
                 unit=row.unit,
+                conditional_values=row.conditional_values,
             ),
             "value_num": row.value_num,
             "value_bool": row.value_bool,

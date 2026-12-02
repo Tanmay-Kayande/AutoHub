@@ -29,6 +29,11 @@ class ExtractedSpec(BaseModel):
         description="present: the variant has it; not_available: brochure marks it absent; optional: an option/pack."
     )
     page: int | None = Field(description="1-based PDF page the value was read from, if known.")
+    condition: str | None = Field(
+        default=None,
+        description="When the brochure prints several values for this key, the condition this value is for "
+        "as printed (e.g. 'Rear seat folded', 'CNG', 'AT'), else null.",
+    )
 
 
 class ExtractedVariant(BaseModel):
@@ -115,8 +120,11 @@ class GroupedExtraction(BaseModel):
     variants: list[GroupedVariant]
 
     def expand(self) -> BrochureExtraction:
-        """Each configuration gets its own values, then its trim's, then its powertrain's;
-        when a key repeats, the first (most specific) one is kept by the cleaner."""
+        """Each configuration gets its own values, then its trim's, then its powertrain's.
+
+        A key is taken from the most specific group that has it, with all of that group's
+        entries for it (one per condition); less specific groups' entries for it are dropped.
+        """
         powertrains = {_label(g.label): g.specs for g in self.powertrains}
         trims = {_label(g.label): g.specs for g in self.trims}
         variants = [
@@ -125,11 +133,9 @@ class GroupedExtraction(BaseModel):
                 fuel_type=v.fuel_type,
                 transmission=v.transmission,
                 drivetrain=v.drivetrain,
-                specs=[
-                    *v.specs,
-                    *trims.get(_label(v.trim), []),
-                    *powertrains.get(_label(v.powertrain), []),
-                ],
+                specs=_by_precedence(
+                    v.specs, trims.get(_label(v.trim), []), powertrains.get(_label(v.powertrain), [])
+                ),
             )
             for v in self.variants
         ]
@@ -140,6 +146,16 @@ class GroupedExtraction(BaseModel):
             common_specs=self.common_specs,
             variants=variants,
         )
+
+
+def _by_precedence(*groups: list[ExtractedSpec]) -> list[ExtractedSpec]:
+    """Concatenate groups, skipping a key already given by an earlier (more specific) group."""
+    out: list[ExtractedSpec] = []
+    taken: set[str] = set()
+    for group in groups:
+        out.extend(s for s in group if s.key.strip() not in taken)
+        taken |= {s.key.strip() for s in group}
+    return out
 
 
 def _label(text: str | None) -> str:

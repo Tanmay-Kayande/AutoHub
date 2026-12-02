@@ -11,11 +11,13 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 from decimal import Decimal
+from typing import Any
 
 from autohub.ingestion.extraction.schema import ExtractedSpec
+from autohub.specs.formatting import format_number
 from autohub.specs.service import SpecValueInput
 from autohub.specs.taxonomy import SpecDef, get_spec
-from autohub.specs.units import parse_at_rpm, parse_feature, parse_quantity
+from autohub.specs.units import ParsedQuantity, parse_at_rpm, parse_conditional, parse_feature, parse_quantity
 
 CONFIDENCE_CLEAN = Decimal("0.90")
 CONFIDENCE_FLAGGED = Decimal("0.60")
@@ -89,11 +91,19 @@ def normalize_spec(spec: ExtractedSpec, provenance: Provenance) -> SpecValueInpu
         parsed = parse_at_rpm(text)
     else:
         parsed = parse_quantity(text, definition.unit, default_unit=_DEFAULT_UNITS.get(definition.key))
+    split: list[tuple[ParsedQuantity, str | None]] = []
+    if parsed.value is None and set(parsed.flags) & {"multi_value", "unit_missing"}:
+        # One value per condition ("Petrol: 37 L, CNG: 55 L", "300 Nm (MT) / 320 Nm (AT)"): keep
+        # every value with its label, but no main number, since the first may belong to another
+        # configuration than this variant (no number is better than a wrong number).
+        split = parse_conditional(spec.value, definition.unit, unit_hint=spec.unit)
+        if split:
+            base.conditional_values = [_conditional_item(q, label) for q, label in split]
     base.value_num = parsed.value
     base.value_num_max = parsed.value_max
     base.unit = parsed.unit if parsed.value is not None else None
     base.original_unit = parsed.original_unit or base.original_unit
-    base.flags = parsed.flags
+    base.flags = (*parsed.flags, "conditional") if split else parsed.flags
     if parsed.value is None:
         # Keep the wording for display; the writer never lets this replace a number.
         base.value_text = original
@@ -103,11 +113,57 @@ def normalize_spec(spec: ExtractedSpec, provenance: Provenance) -> SpecValueInpu
     return base
 
 
+def _conditional_item(parsed: ParsedQuantity, condition: str | None) -> dict[str, Any]:
+    assert parsed.value is not None
+    return {
+        "value": format_number(parsed.value),
+        "value_max": format_number(parsed.value_max) if parsed.value_max is not None else None,
+        "unit": parsed.unit,
+        "condition": condition,
+    }
+
+
+def _grouped(specs: list[ExtractedSpec]) -> dict[str, list[ExtractedSpec]]:
+    groups: dict[str, list[ExtractedSpec]] = {}
+    for spec in specs:
+        groups.setdefault(spec.key, []).append(spec)
+    return groups
+
+
+def _normalize_group(group: list[ExtractedSpec], provenance: Provenance) -> SpecValueInput | None:
+    """Entries of one key: several with conditions become one value with every condition kept."""
+    if len(group) == 1 and not group[0].condition:
+        return normalize_spec(group[0], provenance)
+    definition = get_spec(group[0].key)
+    if definition is None or definition.data_type != "number":
+        return normalize_spec(group[-1], provenance)  # as before: the last entry for a key wins
+    results = [(spec, normalize_spec(spec, provenance)) for spec in group]
+    numbered = [(spec, r) for spec, r in results if r is not None and r.value_num is not None]
+    if not numbered:
+        return results[-1][1]
+    primary = numbered[0][1]
+    assert primary is not None
+    primary.conditional_values = [
+        {
+            "value": format_number(r.value_num),
+            "value_max": format_number(r.value_num_max) if r.value_num_max is not None else None,
+            "unit": r.unit,
+            "condition": spec.condition,
+        }
+        for spec, r in numbered
+        if r is not None and r.value_num is not None
+    ]
+    return primary
+
+
 def normalize_specs(
     common: list[ExtractedSpec], own: list[ExtractedSpec], provenance: Provenance
 ) -> list[SpecValueInput]:
-    """Common values overlaid by the variant's own values (same key: the variant wins)."""
-    merged: dict[str, ExtractedSpec] = {s.key: s for s in common}
-    merged.update({s.key: s for s in own})
-    values = [normalize_spec(spec, provenance) for spec in merged.values()]
+    """Common values overlaid by the variant's own values (same key: the variant's entries win).
+
+    Several entries for one key with conditions ("Rear seat folded") are kept together.
+    """
+    merged = _grouped(common)
+    merged.update(_grouped(own))
+    values = [_normalize_group(group, provenance) for group in merged.values()]
     return [v for v in values if v is not None]
