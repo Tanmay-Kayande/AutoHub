@@ -2,20 +2,25 @@
 
 AutoHub is a car research platform built on specifications taken from official manufacturer brochures. It finds brochures on brand websites, extracts structured specifications with an LLM, keeps every value's source (brochure, page, confidence), and serves them through a REST API, a search engine and an assistant that answers only from that data and shows its evidence.
 
-**Stack:** Python 3.13 · FastAPI · SQLAlchemy 2 · PostgreSQL 18 with pgvector · Alembic · Gemini (`gemini-2.5-flash` extraction, `gemini-3.5-flash-lite` assistant, `gemini-embedding-001` embeddings) · Playwright (crawling) · Next.js 15 + Tailwind 4 (frontend).
+**Stack:** Python 3.13 · FastAPI · SQLAlchemy 2 · PostgreSQL 18 with pgvector · Alembic · Gemini (`gemini-3.5-flash` extraction, `gemini-3.5-flash-lite` assistant, `gemini-embedding-001` embeddings; AI Studio or Vertex AI) · Playwright (crawling) · Next.js 15 + Tailwind 4 (frontend).
 
-**Catalogue today:** 3 brands (Mahindra, Hyundai, Tata) · 36 models · 525 active variants · about 22,000 spec values from 53 brochure versions · 114 spec definitions.
+**Catalogue today:** 8 brands (Honda, Hyundai, Kia, Mahindra, Maruti Suzuki, MG, Tata, Toyota) · 88 models · 1,173 active variants · about 57,000 spec values from 114 brochure versions · 114 spec definitions.
 
 ## What it does
 
-- **Ingestion.** Brand adapters (Mahindra, Hyundai, Tata) discover brochure PDFs on official sites under a polite crawl policy: `robots.txt`, per-host spacing, official domains only, TLS always verified. Downloads use conditional GET and a content-addressed store, so an unchanged brochure is never fetched or processed twice. Adapters also read each brand's published ex-showroom price range per model.
+- **Ingestion.** Brand adapters (Honda, Hyundai, Kia, Mahindra, Maruti Suzuki, MG, Tata, Toyota) discover brochure PDFs on official sites under a polite crawl policy: `robots.txt`, per-host spacing, official domains only, TLS always verified. Downloads use conditional GET and a content-addressed store, so an unchanged brochure is never fetched or processed twice. Adapters also read each brand's published ex-showroom price range per model.
 - **Extraction.** Each new brochure version is sent to the LLM with a schema built from the spec taxonomy (114 definitions). Values are normalised to canonical units and written under a guarded rule: a weaker or emptier source never overwrites a better value, and every replacement is kept in history.
   - A brochure too large for one answer (Tata Harrier, Safari) is extracted in parts: the variant list first, then batches of variants, merged into one run.
   - A PDF over Gemini's 50 MB limit is sent as its page text; the same file published under two links is extracted once.
   - Variants are matched across brochures of a model even when worded differently ("Pure+ 1.2L Revotron 6MT" and "Pure + CNG 6MT"), and variants from an edition brochure carry the edition in their name ("#DARK").
+  - A spec printed more than once keeps every value with its condition: "219 l (Rear seatback raised); 332 l (Rear seat folded)", "37 l (Petrol); 60 l (CNG)". When such wording is split from printed text it keeps no single main number, because the first figure may belong to another configuration.
 - **Catalogue API.** Brands, models, variants, specs grouped by category, side-by-side comparison, news, images, plus admin endpoints for curation and pipeline runs.
 - **Search.** Structured filters (fuel, transmission, price, any numeric spec), keyword, semantic (pgvector) and hybrid ranking (reciprocal rank fusion).
-- **Assistant.** Turns a question into a validated query plan, retrieves evidence from the catalogue and brochure pages, and answers with citations. Anything the data doesn't contain is reported as missing rather than guessed. Answers stream over SSE; logged-in users get private conversation history, and visitors without an account get two questions a day. See [Evaluation](#evaluation) for measured results.
+- **Assistant.** Turns a question into a validated query plan, retrieves evidence from the catalogue and brochure pages, and answers with citations. Anything the data doesn't contain is reported as missing rather than guessed.
+  - A question about a fuel, gearbox or seat count is answered from the variants that have it; when none do, the answer says so ("The Bolero is sold only as a diesel") instead of reporting a data gap.
+  - A car outside the catalogue is named as not covered, with the list of covered brands.
+  - Unit conversions (inches, feet, cm, PS, bhp) are computed in code and cited, never by the model.
+  - Answers stream over SSE; logged-in users get private conversation history, and visitors without an account get two questions a day. See [Evaluation](#evaluation) for measured results.
 - **Frontend.** Home, brands, model pages with a variant selector, spec tabs and prices, search with filters, compare, assistant, news, login/signup with profile editing, and an admin area (curation and pipeline runs). Checked at 390 px and 1440 px.
 - **Security.** The app connects as a database role with row access only (no schema rights); migrations use the owner role. Passwords are hashed with argon2, admin links must be http(s), and unknown pages return a real 404.
 
@@ -38,7 +43,7 @@ autohub/
   alembic/      database migrations
 frontend/       Next.js app
 tools/          one-off and maintenance commands (see below)
-tests/          unit, integration (PostgreSQL) and RAG evaluation tests
+tests/          unit, integration (PostgreSQL) and evaluation tests
 ```
 
 ## Running locally
@@ -100,7 +105,9 @@ API docs: `http://127.0.0.1:8001/docs`. Health: `/health`.
 | `python -m tools.validate_images` | Check stored image URLs over HTTP and pick a primary per model |
 | `python -m tools.renormalize_specs [--all] [--commit]` | Re-parse stored numbers after a parser fix; `--all` also rewrites numbers that now parse differently (dry run by default) |
 | `python -m tools.clean_variants [--commit]` | Repair variants: fill missing fuel/gearbox codes, retire superseded V1 rows, name edition variants, merge duplicates worded differently (dry run by default) |
-| `python -m tools.run_rag_eval [--limit N] [--seed S]` | Measure the assistant against ground truth from the live catalogue (44 seeded items; uses the live LLM) |
+| `python -m tools.independent_eval [--holdout FILE] [--only ids]` | Independent black-box evaluation of the assistant over the HTTP API, against answers read from the brochures (needs `AUTOHUB_EVAL_EMAIL` / `AUTOHUB_EVAL_PASSWORD` and a running API; uses the live LLM) |
+| `python -m tools.run_adversarial_eval` / `python -m tools.run_rag_eval` | Earlier evaluations with answers taken from the database (they check grounding, not whether the stored data is right) |
+| `python -m tools.reextract extract\|write [--brands ...] [--models ...] [--force] [--commit]` | Extract brochures under the current prompt and write them in a second, dry-run-by-default step; `--force` extracts named models again |
 | `python -m tools.provision_app_role` | Create/update the app database role (row access only; password from `AUTOHUB_APP_DB_PASSWORD`) |
 | `python -m tools.make_admin <email>` | Promote a user to admin (roles cannot be changed through the API) |
 | `python -m tools.migrate_sqlite_to_postgres` | One-off: migrate V1 SQLite data, with a validation report |
@@ -119,38 +126,38 @@ To run a production build next to a running `next dev`, give it its own output f
 
 ## Evaluation
 
-`python -m tools.run_rag_eval` asks the assistant 44 questions whose answers are taken from the live database at run time (seeded, so a run is repeatable on the same data), and scores every reply automatically.
+`python -m tools.independent_eval` is the evaluation to trust. It is built so that it cannot agree with the app by construction:
 
-| Class | Items | What is checked |
-|---|---|---|
-| Ranking | 5 | the top/bottom model by a spec (ties accepted) appears in a cited fact |
-| Spec lookup | 24 | 8 specs × 3 brands on random variants: the stored value appears in a cited fact |
-| Missing spec | 5 | data the catalogue doesn't have (0–100 km/h, top speed, NCAP): reported as missing, not guessed |
-| Unknown vehicle | 5 | made-up models: no invented specs |
-| Out of scope | 5 | non-car requests: declined |
+- **Answers from outside the app:** every expected value was read by hand from the brochure PDF and names its source line; none comes from the database or the extraction, so a wrongly extracted value fails.
+- **Black box:** questions go to `POST /api/v1/assistant/ask` as a signed-in user, follow-ups continue the conversation, and the package imports nothing from `autohub` (a test enforces it).
+- **The user's view:** every answer segment and "missing" note is graded, not only the parts the app labels as facts. Outcomes are correct, wrong, abstained or error, and errors count as failures.
+- **Frozen:** reports pin the sha256 of the gold set and grader, and saved answers are never re-scored.
+- **Held out:** `--holdout FILE` adds items kept outside git; they are scored separately and their questions and answers are never printed.
 
-Results on 19 Nov 2026 (`gemini-3.5-flash-lite`, 44 items, 0 errors):
+52 visible items cover all eight brands: lookups, typos and Hinglish, near-identical model names, false premises, cars outside the catalogue, prompt injection, follow-ups, unit conversion and specs printed more than once. A further 14 items are held out.
 
-| Metric | Result |
-|---|---|
-| Correct on answerable questions | 29/29 (100%) |
-| Abstention on unanswerable questions | 15/15 (100%) |
-| Citation validity (every fact cites retrieved evidence) | 32/32 answers with facts (100%) |
-| Query-plan intent accuracy | 42/44 (95%): two made-up models were planned as out-of-scope or comparison, still answered correctly |
-| Median latency | 3.3 s (p90 13 s, inflated by free-tier rate-limit retries) |
-| Mean tokens per question | about 3,000 |
+Results on 2 Dec 2026 (`gemini-3.5-flash-lite`, dev catalogue, 0 errors):
 
-The set is small and built from this catalogue, so it measures grounding and refusal behaviour rather than general model quality. Building it found a parser bug (Hyundai's "3 815 mm" stored as 815 mm), which has been fixed.
+| Run | All | Visible | Held out |
+|---|---|---|---|
+| Before the v2.4 fixes | 37/50 (74%) | 74% | – |
+| v2.4 | 63/66 (95%) | 51/52 (98%) | 12/14 (86%) |
+
+The remaining failures: a 7-seater question about a 5-seat car (held out), a battery-specific power figure (held out, abstained), and a CNG tank printed without a unit (abstained; the parser does not assume units). Median latency is 2.7 s (p90 3.1 s) at about 5,400 tokens per question.
+
+The earlier evaluations (`tools.run_rag_eval`, 44 items, and `tools.run_adversarial_eval`) take their answers from the database at run time. They measure grounding and refusal, but they cannot catch a wrong stored value, so their scores are not a measure of correctness.
 
 ## Data and sources
 
 - Specifications are only as complete as the brochures that have been extracted. Values that came over from V1 and aren't confirmed by a brochure yet are labelled "Unverified (legacy)".
 - Images are found by search and belong to their owners; each image shows its source.
-- A brochure that prints several values for one spec (for example per fuel type) keeps the printed wording rather than a guessed single number.
+- A brochure that prints several values for one spec (per fuel type, per gearbox, seats up or folded) keeps every value with its condition. A value printed without a unit is kept as wording, never given an assumed unit.
 
 ## Known limitations
 
-- Extraction and embeddings run on a free-tier Gemini quota (embeddings: 1,000 documents a day), so a large backlog or a full reindex is processed over several days.
+- Extraction and embeddings are paid Gemini calls (Vertex AI or AI Studio). Runs are capped, and a prompt change re-extracts only the brochures named with `tools.reextract --force`.
+- The model page's key-spec tile shows the range of the main number only (Jimny boot: "219 l"); the variant spec table shows every value with its condition.
+- MG models have no prices: the MG adapter has no price source yet.
 - Some brochures list engine/gearbox combinations rather than trims (Tata Punch, Mahindra Thar), so those models show powertrain rows instead of trim names.
 - Tata models have no images yet; image search needs a SerpApi budget.
 - Tata's `cars.tatamotors.com` served an expired TLS certificate when last checked, and TLS verification is never disabled; the adapter uses the official `tata.cars` site instead.
