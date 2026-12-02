@@ -320,3 +320,15 @@ def test_torque_range_and_weight_units() -> None:
     assert numbers("top speed 180 km/h, mileage 20 km/l", "km") == []  # speed and mileage are not ranges
     assert numbers("kerb weight 1,645 kg", "kg") == [1645]
     assert numbers("26.6 km/kg and 25.8 kgm", "kg") == []
+
+
+def test_roxx_seat_correction_is_recognised() -> None:
+    # Run 2026-12-02 (v2.5): same false negative as jimny-7-seater; the item moved to the visible set.
+    item = next(i for i in runner.load_items(runner.GOLD) if i.id == "h-roxx-7seat")
+    fixed = ans("No Mahindra Thar Roxx variant in AutoHub has Seating capacity 7; recorded values: 5.")
+    assert grade(fixed, item.expect).outcome == "correct"
+    gap = ans(
+        "AutoHub's data does not contain the information.",
+        missing=("The evidence does not mention a 7 seater.",),
+    )
+    assert grade(gap, item.expect).outcome == "wrong"

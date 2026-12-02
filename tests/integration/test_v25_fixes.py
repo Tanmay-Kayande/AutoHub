@@ -102,3 +102,19 @@ def test_answer_rules_ask_for_a_comparison_verdict() -> None:
     from autohub.assistant.prompts import ANSWER_RULES
 
     assert "comparison" in ANSWER_RULES.lower() and "longer than" in ANSWER_RULES
+
+
+# ---------------------------------------------------------------- fuel named in the question
+def test_a_fuel_in_the_question_is_checked_even_if_the_planner_missed_it(db: Session) -> None:
+    sigma = make_model(db, make_brand(db, "Kappa"), "Sigma")
+    make_variant(db, sigma, "S1 Diesel AT", fuel_type="diesel", specs={"length": 3990})
+    provider = FakeLLMProvider([plan(spec_keys=["length"]), answer(missing=["x"])])
+    reply = ask(db, "does it come in petrol?", context=AssistantContext(model_id=sigma.id), provider=provider,
+                embedder=None)  # fmt: skip
+    assert any("not offered with petrol" in e.text for e in reply.evidence)
+    # Words that only look like fuels do not count, and a fuel the plan already has is kept.
+    provider = FakeLLMProvider([plan(spec_keys=["length"]), answer(missing=["x"])])
+    reply = ask(
+        db, "how long is it?", context=AssistantContext(model_id=sigma.id), provider=provider, embedder=None
+    )
+    assert not any("not offered" in e.text for e in reply.evidence)

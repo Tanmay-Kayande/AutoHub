@@ -34,6 +34,21 @@ _SEAT_COUNT = re.compile(r"\b(\d{1,2})\s*-?\s*(?:seater|seats?|str)\b", re.IGNOR
 _SEAT_INTENTS = frozenset({"spec_lookup", "comparison", "descriptive"})
 
 
+_FUEL_WORDS = {"petrol": "petrol", "gasoline": "petrol", "diesel": "diesel", "cng": "cng",
+               "hybrid": "hybrid", "electric": "electric"}  # fmt: skip
+_FUEL_RE = re.compile(r"\b(" + "|".join(_FUEL_WORDS) + r")\b", re.IGNORECASE)
+
+
+def with_fuel(plan: QueryPlan, question: str) -> QueryPlan:
+    """Add the fuels the question names when the planner left them out ("does it come in petrol?")."""
+    if plan.intent not in _SEAT_INTENTS or plan.filters.fuel_type:
+        return plan
+    fuels = sorted({_FUEL_WORDS[m.lower()] for m in _FUEL_RE.findall(question)})
+    if not fuels:
+        return plan
+    return plan.model_copy(update={"filters": plan.filters.model_copy(update={"fuel_type": fuels})})
+
+
 def with_seat_count(plan: QueryPlan, question: str) -> QueryPlan:
     """Add the seat count the question names when the planner left it out (it sometimes does)."""
     match = _SEAT_COUNT.search(question)
@@ -248,7 +263,7 @@ def understand(db: Session, provider: LLMProvider, question: str, context: Assis
         schema=QueryPlan,
         max_output_tokens=2048,
     )
-    resolved = resolve(db, with_seat_count(result.value, question), context)
+    resolved = resolve(db, with_fuel(with_seat_count(result.value, question), question), context)
     if resolved.brand_ids and resolved.structured is not None and not resolved.model_ids:
         resolved.structured.filters.model_ids = list(
             db.execute(select(VehicleModel.id).where(VehicleModel.brand_id.in_(resolved.brand_ids))).scalars()
