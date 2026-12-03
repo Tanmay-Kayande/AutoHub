@@ -167,7 +167,12 @@ def test_follow_up_without_a_car_name_uses_the_previous_turns_car(client: Any, d
     setup(
         client,
         db,
-        [plan(models=["XUV 3XO"], spec_keys=["ventilated_seats"]), reply, plan(spec_keys=["ventilated_seats"]), reply],
+        [
+            plan(models=["XUV 3XO"], spec_keys=["ventilated_seats"]),
+            reply,
+            plan(spec_keys=["ventilated_seats"]),
+            reply,
+        ],
     )
     first = client.post("/api/v1/assistant/ask", json={"question": "Does the XUV 3XO have ventilated seats?"})
     again = client.post(
