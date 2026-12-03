@@ -219,3 +219,12 @@ def test_prompt_lists_every_taxonomy_key_and_versions_by_content() -> None:
 def test_footnote_markers_do_not_block_numbers(raw: str) -> None:
     result = normalize_spec(item("height", raw, unit="mm"), P)
     assert result is not None and result.value_num == Decimal("1635") and result.original_value == raw
+
+
+def test_adding_system_power_keeps_earlier_runs_current() -> None:
+    # Only brochures printing a system output are re-extracted, by name; nothing else goes stale.
+    from autohub.ingestion.extraction.prompt import current_prompt_versions
+
+    assert "- system_power:" in system_prompt()
+    assert "v2.4-d9a9fc2f" in current_prompt_versions()
+    assert prompt_version() != "v2.4-d9a9fc2f"

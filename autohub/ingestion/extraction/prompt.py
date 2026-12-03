@@ -19,7 +19,9 @@ PROMPT_BASE_VERSION = "v2.4"
 # v2.4-8e1ab811: before rule 12 (several values per key); its runs keep their values, and a
 # brochure that needs every condition is extracted again by name (tools.reextract --force).
 # v2.4-69d6d528: before the heading-unit sentence in rule 3; its runs stay current.
-EQUIVALENT_PROMPT_VERSIONS = ("v2.3-d97f8d97", "v2.4-8e1ab811", "v2.4-69d6d528")
+# v2.4-d9a9fc2f: before the system_power key (hybrid total output); only brochures that print
+# one are extracted again, by name (tools.reextract --force).
+EQUIVALENT_PROMPT_VERSIONS = ("v2.3-d97f8d97", "v2.4-8e1ab811", "v2.4-69d6d528", "v2.4-d9a9fc2f")
 
 
 def _describe(spec: SpecDef) -> str:

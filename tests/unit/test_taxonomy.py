@@ -64,3 +64,13 @@ def test_specs_named_in_the_brief_are_present() -> None:
 def test_key_specs_are_numeric() -> None:
     assert KEY_SPEC_KEYS
     assert all(ALL_SPECS[key].data_type == "number" for key in KEY_SPEC_KEYS)
+
+
+def test_hybrid_total_system_power_has_its_own_key() -> None:
+    # Lexus RX brochure (d0e89d p20): "Total System Output 273 kW" was stored as motor_power, beside
+    # the front motor's 292 Nm, and the assistant answered the engine's 200 kW (eval 2026-12-03).
+    spec = ALL_SPECS["system_power"]
+    assert spec.unit == "kW" and spec.data_type == "number" and spec.higher_is_better
+    assert spec.applies_to_fuel == ALL_SPECS["motor_power"].applies_to_fuel
+    assert "system" in spec.name.lower() and "combined" in spec.name.lower()
+    assert CATEGORY_OF["system_power"] == CATEGORY_OF["motor_power"]
