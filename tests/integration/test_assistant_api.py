@@ -158,3 +158,52 @@ def test_zero_allowance_requires_login(client: Any, db: Session, monkeypatch: py
     setup(client, db, GOOD)
     blocked = ask(client)
     assert blocked.status_code == 401 and "sign up" in blocked.json()["error"]["message"]
+
+
+def test_follow_up_without_a_car_name_uses_the_previous_turns_car(client: Any, db: Session) -> None:
+    # Eval 2026-12-03: "Tell me about the Lexus LM 350h" -> "how many people can it seat?" got
+    # "not in catalogue" when the planner did not repeat the car name; no page context was sent.
+    reply = answer(("verified_fact", "Yes, it has ventilated seats.", ["E2"]))
+    setup(
+        client,
+        db,
+        [plan(models=["XUV 3XO"], spec_keys=["ventilated_seats"]), reply, plan(spec_keys=["ventilated_seats"]), reply],
+    )
+    first = client.post("/api/v1/assistant/ask", json={"question": "Does the XUV 3XO have ventilated seats?"})
+    again = client.post(
+        "/api/v1/assistant/ask",
+        json={"question": "and in the back too?", "conversation_id": first.json()["conversation_id"]},
+    ).json()
+    assert "not in AutoHub's catalogue" not in json.dumps(again["answer"])
+    assert again["answer"]["segments"][0]["kind"] == "verified_fact"
+    assert any(e["id"] == "E2" and e["kind"] == "brochure_fact" for e in again["evidence"])
+
+
+def test_naming_another_car_moves_the_conversation_to_it(client: Any, db: Session) -> None:
+    creta = make_model(db, make_brand(db, "Hyundai"), "Creta")
+    make_variant(db, creta, "SX(O) Diesel AT", specs={"ventilated_seats": False})
+    reply = answer(("verified_fact", "Ventilated seats: no.", ["E2"]))
+    setup(
+        client,
+        db,
+        [
+            plan(models=["XUV 3XO"], spec_keys=["ventilated_seats"]),
+            reply,
+            plan(models=["Creta"], spec_keys=["ventilated_seats"]),
+            reply,
+            plan(spec_keys=["ventilated_seats"]),
+            reply,
+        ],
+    )
+    headers = login(client, db, "context@example.com")  # three questions: more than the anonymous allowance
+    first = client.post("/api/v1/assistant/ask", json={"question": "XUV 3XO vented seats?"}, headers=headers)
+    conversation_id = first.json()["conversation_id"]
+    last: dict[str, Any] = {}
+    for question in ("And the Creta?", "is that standard?"):
+        last = client.post(
+            "/api/v1/assistant/ask",
+            json={"question": question, "conversation_id": conversation_id},
+            headers=headers,
+        ).json()
+    assert any("SX(O)" in e["text"] for e in last["evidence"])
+    assert not any("AX7" in e["text"] for e in last["evidence"])
