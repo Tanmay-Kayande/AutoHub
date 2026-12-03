@@ -16,6 +16,7 @@ import pytest
 from autohub.ingestion.adapters import registry
 from autohub.ingestion.adapters.base import AdapterError, DiscoveryResult
 from autohub.ingestion.adapters.lexus import LexusAdapter, model_name_from_label
+from autohub.ingestion.writer import edition_label
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "lexus"
 LISTING = "https://www.lexusindia.co.in/price-and-model-tools/model-brochures/"
@@ -68,13 +69,18 @@ def test_model_is_the_card_label_family(result: DiscoveryResult) -> None:
 
 def test_file_name_alone_would_not_name_the_es_500e(result: DiscoveryResult) -> None:
     es500e = next(b for b in result.brochures if b.source_url.endswith("Brochure_02_Low_res.pdf"))
-    assert es500e.model_hint == "ES 500e" and es500e.title == "ES 500e"
+    assert es500e.model_hint == "ES 500e"
 
 
 def test_one_rx_brochure_covers_both_powertrains(result: DiscoveryResult) -> None:
-    rx = [b for b in result.brochures if b.model_hint == "RX"]
-    assert len(rx) == 1
-    assert rx[0].title == "RX 350h / RX 500h"
+    assert len([b for b in result.brochures if b.model_hint == "RX"]) == 1
+
+
+def test_title_names_no_edition_so_variant_names_stay_clean(result: DiscoveryResult) -> None:
+    # A title "RX 350h / RX 500h" made the writer append "350h 500h" to both RX variant names
+    # (dev run 229, 2026-12-03): card labels are powertrains, not editions.
+    for brochure in result.brochures:
+        assert edition_label(brochure.title, [brochure.model_hint or ""]) is None
 
 
 def test_range_brochure_footer_pdfs_and_off_domain_links_are_not_brochures(result: DiscoveryResult) -> None:

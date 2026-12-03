@@ -100,7 +100,6 @@ class LexusAdapter(BrandAdapter):
             result.pages_visited = fetcher.pages_visited
             return result
 
-        labels: dict[str, list[str]] = {}  # PDF URL -> card labels, in page order
         models: dict[str, str] = {}  # PDF URL -> model
         prices: dict[str, Decimal] = {}  # model -> lowest starting price
         for card in _CARD.finditer(html):
@@ -133,21 +132,19 @@ class LexusAdapter(BrandAdapter):
                 )
                 continue
             parts = urlsplit(pdf)
-            source_url = f"https://{(parts.hostname or '').lower()}{parts.path}"
-            labels.setdefault(source_url, [])
-            if label not in labels[source_url]:
-                labels[source_url].append(label)
-            models.setdefault(source_url, model)
+            models.setdefault(f"https://{(parts.hostname or '').lower()}{parts.path}", model)
 
-        for source_url, card_labels in labels.items():
+        for source_url, model in models.items():
             stem = pdf_stem(source_url) or ""
             result.brochures.append(
                 DiscoveredBrochure(
                     brand=self.brand_name,
                     source_url=source_url,
                     source_page_url=self.listing_url,
-                    model_hint=models[source_url],
-                    title=" / ".join(card_labels),
+                    model_hint=model,
+                    # No title: card labels are powertrains ("RX 350h"), and the writer would
+                    # append them to variant names as an edition.
+                    title=None,
                     layout_group=re.sub(r"[^a-z0-9]+", "-", stem.lower()).strip("-"),
                     is_primary_layout=True,
                 )
