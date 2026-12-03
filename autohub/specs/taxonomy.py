@@ -153,6 +153,13 @@ TAXONOMY: tuple[SpecCategoryDef, ...] = (
             _t("range_test_cycle", "Range test cycle", applies_to_fuel=PLUG),
             _n("motor_power", "Motor power", "kW", higher_is_better=True, applies_to_fuel=ELECTRIFIED),
             _n("motor_torque", "Motor torque", "Nm", higher_is_better=True, applies_to_fuel=ELECTRIFIED),
+            _n(
+                "system_power",
+                "Total system power (engine and motors combined)",
+                "kW",
+                higher_is_better=True,
+                applies_to_fuel=ELECTRIFIED,
+            ),
             _t("charging_time_ac", "AC charging time", applies_to_fuel=PLUG),
             _t("charging_time_dc", "DC fast charging time", applies_to_fuel=PLUG),
             _n(

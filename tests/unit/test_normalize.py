@@ -219,3 +219,35 @@ def test_prompt_lists_every_taxonomy_key_and_versions_by_content() -> None:
 def test_footnote_markers_do_not_block_numbers(raw: str) -> None:
     result = normalize_spec(item("height", raw, unit="mm"), P)
     assert result is not None and result.value_num == Decimal("1635") and result.original_value == raw
+
+
+def test_adding_system_power_keeps_earlier_runs_current() -> None:
+    # Only brochures printing a system output are re-extracted, by name; nothing else goes stale.
+    from autohub.ingestion.extraction.prompt import current_prompt_versions
+
+    assert "- system_power:" in system_prompt()
+    assert "v2.4-d9a9fc2f" in current_prompt_versions()
+    assert prompt_version() != "v2.4-d9a9fc2f"
+
+
+def test_same_car_ignores_engine_family_and_hybrid_wording() -> None:
+    # Honda City run 233 printed "SV MT" / "ZX+ e:HEV"; the catalogue holds the names from the
+    # powertrain columns. Unmatched, the write retired all 8 variants and created short-named ones.
+    from autohub.ingestion.writer import same_car
+
+    cvt = ("petrol", "cvt")
+    assert same_car("SV MT", PETROL_MT, "SV 1.5L i-VTEC Petrol MT", PETROL_MT)
+    assert same_car("ZX+ CVT", cvt, "ZX+ 1.5L i-VTEC Petrol CVT", cvt)
+    hybrid = ("hybrid", "cvt")
+    assert same_car("ZX+ e:HEV", hybrid, "ZX+ 1.5L e:HEV Hybrid e-CVT", hybrid)
+    assert same_car("Zeta+ Strong Hybrid e-CVT", hybrid, "Zeta+ e-CVT", hybrid)
+
+
+def test_same_car_still_separates_trims_and_fuels_after_hybrid_wording() -> None:
+    from autohub.ingestion.writer import same_car
+
+    hybrid = ("hybrid", "cvt")
+    assert not same_car("ZX+ e:HEV", hybrid, "ZX+ 1.5L i-VTEC Petrol CVT", ("petrol", "cvt"))  # fuel
+    assert not same_car("ZX e:HEV", hybrid, "ZX+ 1.5L e:HEV Hybrid e-CVT", hybrid)  # trim
+    assert not same_car("Hybrid e-CVT", hybrid, "ZX+ e:HEV e-CVT", hybrid)  # no trim at all
+    assert not same_car("V MT", PETROL_MT, "VX 1.5L i-VTEC Petrol MT", PETROL_MT)  # trim

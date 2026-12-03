@@ -886,3 +886,28 @@ def test_runs_under_an_equivalent_earlier_prompt_are_not_extracted_again(db: Ses
     )
     db.flush()
     assert not env.extractor.needs_extraction(db, env.version)
+
+
+def test_a_printed_total_system_output_makes_a_petrol_reading_a_hybrid(db: Session, tmp_path: Path) -> None:
+    # Lexus NX run 232: the engine column says "Fuel Type Gasoline (Petrol)", the same page prints
+    # "Total System Output 176 kW"; as petrol the variant lost its system_power.
+    env = Env(
+        db,
+        tmp_path,
+        [
+            extraction(
+                [
+                    variant("NX 350h Luxury", [spec("system_power", "176 kW")], fuel="Petrol", trans="e-CVT"),
+                    variant("Base Petrol", [spec("motor_power", "10 kW")], fuel="Petrol", trans="MT"),
+                ],
+                common=[spec("max_power", "137 kW")],
+            )
+        ],
+    )
+    env.run()
+    rows = {v.name: v for v in db.execute(select(Variant)).scalars()}
+    nx, base = rows["NX 350h Luxury"], rows["Base Petrol"]
+    assert nx.fuel_type == "hybrid"
+    assert value(db, nx.id, "system_power").value_num == Decimal("176")  # type: ignore[union-attr]
+    # A motor figure alone (a mild hybrid's starter-generator) is not enough.
+    assert base.fuel_type == "petrol" and value(db, base.id, "motor_power") is None

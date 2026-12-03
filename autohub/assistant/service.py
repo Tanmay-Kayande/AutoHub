@@ -78,6 +78,7 @@ class AssistantReply:
     usage: dict[str, int] = field(default_factory=dict)
     latency_ms: int = 0
     model: str | None = None
+    model_ids: list[int] = field(default_factory=list)  # catalogue models this turn was about
 
 
 def _numbers(text: str, names: re.Pattern[str] | None = None) -> set[str]:
@@ -210,6 +211,7 @@ def ask(
             )
     reply.latency_ms = int((time.monotonic() - started) * 1000)
     reply.model = provider.model
+    reply.model_ids = list(resolved.model_ids)
     if resolved.unresolved:
         reply.flags.append(f"unresolved names: {', '.join(resolved.unresolved)}")
     if resolved.dropped:

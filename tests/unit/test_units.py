@@ -141,3 +141,23 @@ def test_convert_separated_value_and_unit() -> None:
 )
 def test_parse_feature(cell: str | None, expected: tuple[bool | None, str | None]) -> None:
     assert parse_feature(cell) == expected
+
+
+# --- Lexus RX brochure (d0e89d p20) prints comma thousands glued to the unit ------------
+@pytest.mark.parametrize(
+    ("text", "unit", "low", "high"),
+    [
+        ("6,000rpm", "rpm", D("6000"), None),
+        ("1,600rpm", "rpm", D("1600"), None),
+        ("4,300-4,500rpm", "rpm", D("4300"), D("4500")),
+        ("2,850mm", "mm", D("2850"), None),
+        ("6,000 rpm", "rpm", D("6000"), None),
+    ],
+)
+def test_comma_thousands_glued_to_unit(text: str, unit: str, low: Decimal, high: Decimal | None) -> None:
+    parsed = parse_quantity(text, unit)
+    assert (parsed.value, parsed.value_max) == (low, high)
+
+
+def test_comma_followed_by_more_than_three_digits_is_not_a_thousands_separator() -> None:
+    assert parse_quantity("1,2345 mm", "mm").value != D("12345")

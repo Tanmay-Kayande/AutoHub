@@ -87,7 +87,8 @@ _UNIT_RANGE_RE = re.compile(
 # Two figures in different units of one family are the same output restated when they agree
 # within this share; brochures convert loosely ("126 kW (172.992 HP)" is 2.4 % off).
 _RESTATED_TOLERANCE = Decimal("0.03")
-_THOUSANDS_RE = re.compile(r"(?<=\d),(?=\d{3}\b)")
+# Exactly three digits after the comma, not a word boundary: "6,000rpm" (Lexus RX) glues the unit.
+_THOUSANDS_RE = re.compile(r"(?<=\d),(?=\d{3}(?!\d))")
 # "3 815 mm" (Hyundai's thin-space grouping): a 1-3 digit group, one space, then exactly three
 # digits that end the number. "37 CNG", "6 360" inside words and decimals are left alone.
 _SPACE_THOUSANDS_RE = re.compile(r"(?<![\d.,])(\d{1,3})[    ](?=\d{3}(?![\d.,]))")

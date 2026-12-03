@@ -100,9 +100,13 @@ _ENGINE_WORDS = frozenset(
     {
         "kappa", "revotron", "revotorq", "kryojet", "kryotec", "hyperion", "mpi", "turbo",
         "turbocharged", "gdi", "tgdi", "u2", "crdi", "crde", "mhawk", "mstallion", "na",
-        "engine", "injection", "direct",
+        "engine", "injection", "direct", "ivtec", "vtec",
     }
 )  # fmt: skip
+# Full-hybrid wording: the fuel code (compared separately) already says hybrid.
+_HYBRID_WORDS = frozenset({"hybrid", "strong"})
+# Hyphenated powertrain terms that would otherwise leave a stray "i" or "e" in the trim.
+_JOINED = ((re.compile(r"\bi-?vtec\b"), " ivtec "), (re.compile(r"\be-?cvt\b"), " cvt "))
 _GEARS = re.compile(r"(\d+)\s*-?\s*(?:speed\b|(?=(?:mt|at|amt|dct|dca|cvt|ivt)\b))")
 _DISPLACEMENT = re.compile(r"\b(\d\.\d)\s*l\b")
 
@@ -119,6 +123,8 @@ class PowertrainKey:
 
 def powertrain_key(name: str) -> PowertrainKey:
     text = _SEATS.sub(r"\1 str", name.lower())
+    for pattern, replacement in _JOINED:
+        text = pattern.sub(replacement, text)
     gears = frozenset(_GEARS.findall(text))
     text = _GEARS.sub(" ", text)
     displacement = frozenset(_DISPLACEMENT.findall(text))
@@ -128,7 +134,7 @@ def powertrain_key(name: str) -> PowertrainKey:
     for word in _WORD.findall(text):
         if word in _ENGINE_WORDS:
             engines.add(word)
-        elif word not in _FUEL_WORDS and word not in _GEARBOX_WORDS:
+        elif word not in _FUEL_WORDS and word not in _GEARBOX_WORDS and word not in _HYBRID_WORDS:
             trim.append(_SYNONYMS.get(word, word))
     return PowertrainKey(tuple(sorted(trim)), gears, displacement, frozenset(engines))
 
@@ -376,6 +382,15 @@ def _fill_codes(variant: Variant, extracted: ExtractedVariant) -> None:
         )
 
 
+def _hybrid_from_system_output(variant: Variant, values: list[SpecValueInput]) -> None:
+    """A printed total system output (engine plus motors) means a full hybrid, even when the
+    brochure's engine column gives the fuel as petrol (Lexus NX: "Gasoline (Petrol)").
+    A motor figure alone is not enough: mild hybrids print their starter-generator's output."""
+    if variant.fuel_type in ("petrol", "diesel") and any(v.key == "system_power" for v in values):
+        logger.info("fuel_type_from_system_output variant=%r was=%s", variant.name, variant.fuel_type)
+        variant.fuel_type = "hybrid"
+
+
 def _applicable(values: list[SpecValueInput], fuel_type: str | None) -> tuple[list[SpecValueInput], int]:
     """Drop values for specs that cannot apply to this fuel (e.g. fuel tank on an EV)."""
     if fuel_type is None:
@@ -526,6 +541,7 @@ def write_extraction(
             summary.variants_matched += 1
         own = [] if common_only else variants[index].specs
         values = normalize_specs(extraction.common_specs, own, provenance)
+        _hybrid_from_system_output(variant, values)
         values, skipped = _applicable(values, variant.fuel_type)
         summary.not_applicable_skipped += skipped
         summary.result.merge(

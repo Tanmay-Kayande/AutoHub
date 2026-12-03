@@ -47,8 +47,10 @@ class Provenance:
 
 
 # A heading that names two units for a figure pair: "Max. Power PS (kW)" over "115 (85)".
-_PAIRED_UNIT = re.compile(r"^\s*([^\s()]+)\s*\(\s*([^\s()]+)\s*\)\s*$")
-_PAIRED_FIGURES = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*\(\s*(\d+(?:\.\d+)?)\s*\)\s*$")
+# Honda prints square brackets ("kW [PS]" over "93 [126]", or "74 (100)"); the two figures must
+# still agree, so the bracket shape decides nothing.
+_PAIRED_UNIT = re.compile(r"^\s*([^\s()\[\]]+)\s*[(\[]\s*([^\s()\[\]]+)\s*[)\]]\s*$")
+_PAIRED_FIGURES = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*[(\[]\s*(\d+(?:\.\d+)?)\s*[)\]]\s*$")
 
 
 def _paired_unit(spec: ExtractedSpec) -> re.Match[str] | None:

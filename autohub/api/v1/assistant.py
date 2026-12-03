@@ -89,6 +89,20 @@ def _conversation(
     return conversation
 
 
+def remember_car(conversation: Conversation, model_ids: list[int]) -> None:
+    """A turn about exactly one car makes it the car of the conversation.
+
+    A follow-up that names no car ("how many people can it seat?") then falls back to it even
+    when the planner does not repeat the name (independent eval, 2026-12-03). A turn about
+    several cars (a comparison) or none leaves the context as it was. Variant context from a
+    page belongs to the old car, so it is dropped when the car changes.
+    """
+    if len(model_ids) != 1 or conversation.context_model_id == model_ids[0]:
+        return
+    conversation.context_model_id = model_ids[0]
+    conversation.context_variant_ids = None
+
+
 def _history(db: Session, conversation: Conversation) -> list[tuple[str, str]]:
     rows = db.execute(
         select(Message.role, Message.content)
@@ -134,6 +148,7 @@ def _answer(
     except LLMError as exc:
         db.rollback()
         raise UpstreamError("The assistant could not answer right now. Please try again.") from exc
+    remember_car(conversation, reply.model_ids)
     db.add(Message(conversation_id=conversation.id, role="user", content=data.question))
     answer = reply.answer.model_dump()
     message = Message(
