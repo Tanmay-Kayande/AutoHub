@@ -3,7 +3,9 @@
 1. **Codes:** fill a missing ``fuel_type`` / ``transmission_type`` / ``drivetrain``
    from the stored raw text and the variant name with the current normalisers
    (for example "7DCT" and Hyundai's "iVT" were not recognised before). Codes
-   that are already set are never changed.
+   that are already set are never changed, with one exception: a ``petrol`` or
+   ``diesel`` fuel code is refined to ``hybrid``/``phev`` when the variant name
+   says so ("S Hybrid e-Drive"; a mild hybrid stays petrol).
 2. **Superseded legacy variants:** a variant whose specs all come from the V1
    migration (``legacy_v1``) is deactivated when its generation already has
    variants extracted from an official brochure. V1 names rarely match the
@@ -34,7 +36,12 @@ from sqlalchemy import and_, exists, func, select, update
 from sqlalchemy.orm import Session, aliased
 
 from autohub.catalog.slugs import unique_slug
-from autohub.catalog.vocab import normalize_drivetrain, normalize_fuel_type, normalize_transmission_type
+from autohub.catalog.vocab import (
+    fuel_with_name,
+    normalize_drivetrain,
+    normalize_fuel_type,
+    normalize_transmission_type,
+)
 from autohub.db.models import (
     Brand,
     Brochure,
@@ -68,6 +75,7 @@ def reclassify(db: Session, result: CleanResult) -> None:
         .where(
             Variant.is_active.is_(True),
             (Variant.fuel_type.is_(None))
+            | (Variant.fuel_type.in_(("petrol", "diesel")))
             | (Variant.transmission_type.is_(None))
             | (Variant.drivetrain.is_(None)),
         )
@@ -75,9 +83,11 @@ def reclassify(db: Session, result: CleanResult) -> None:
     ).all()
     for variant, model_name in rows:
         changes: list[str] = []
-        if variant.fuel_type is None:
-            code = normalize_fuel_type(variant.fuel_type_raw) or normalize_fuel_type(variant.name)
-            if code:
+        if variant.fuel_type in (None, "petrol", "diesel"):
+            code = fuel_with_name(
+                variant.fuel_type or normalize_fuel_type(variant.fuel_type_raw), variant.name
+            )
+            if code and code != variant.fuel_type:
                 variant.fuel_type = code
                 changes.append(f"fuel_type={code}")
         if variant.transmission_type is None:

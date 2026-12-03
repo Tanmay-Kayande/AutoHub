@@ -19,6 +19,7 @@ AutoHub is a car research platform built on specifications taken from official m
 - **Assistant.** Turns a question into a validated query plan, retrieves evidence from the catalogue and brochure pages, and answers with citations. Anything the data doesn't contain is reported as missing rather than guessed.
   - A question about a fuel, gearbox or seat count is answered from the variants that have it; when none do, the answer says so ("The Bolero is sold only as a diesel") instead of reporting a data gap. A fuel or seat count named in the question is applied even when the planner leaves it out.
   - Equivalent keys are read in place of each other (an EV's motor power and its maximum power), and a comparison states which car wins ("longer than").
+  - A question about a model reads the variants that have the asked value first, so an edition without it does not hide the answer. A strong hybrid named in the variant name is classed as a hybrid even when the brochure's fuel cell says only "Petrol"; a mild hybrid stays petrol.
   - A car outside the catalogue is named as not covered, with the list of covered brands.
   - Unit conversions (inches, feet, cm, PS, bhp) are computed in code and cited, never by the model.
   - Answers stream over SSE; logged-in users get private conversation history, and visitors without an account get two questions a day. See [Evaluation](#evaluation) for measured results.
@@ -135,7 +136,7 @@ To run a production build next to a running `next dev`, give it its own output f
 - **Frozen:** reports pin the sha256 of the gold set and grader, and saved answers are never re-scored.
 - **Held out:** `--holdout FILE` adds items kept outside git; they are scored separately and their questions and answers are never printed.
 
-82 visible items cover all eleven brands: lookups, typos and Hinglish, near-identical model names, false premises, cars outside the catalogue, prompt injection, follow-ups, unit conversion and specs printed more than once. A further 108 items are held out; none of the v2.5 fixes was tuned on them.
+88 visible items cover all eleven brands: lookups, typos and Hinglish, near-identical model names, false premises, cars outside the catalogue, prompt injection, follow-ups, unit conversion and specs printed more than once. A further 108 items are held out; none of the fixes was tuned on them.
 
 Results on 2 Dec 2026 (`gemini-3.5-flash-lite`, dev catalogue, 0 errors):
 
@@ -145,8 +146,9 @@ Results on 2 Dec 2026 (`gemini-3.5-flash-lite`, dev catalogue, 0 errors):
 | v2.4 | 63/66 (95%) | 51/52 (98%) | 12/14 (86%) |
 | v2.4 code, larger sets (eight brands) | 153/166 (92%) | 62/66 (94%) | 91/100 (91%) |
 | v2.5 (eleven brands) | 178/190 (94%) | 81/82 (99%) | 97/108 (89.8%) |
+| v2.6 | 188/196 (96%) | 88/88 (100%) | 100/108 (92.6%) |
 
-In v2.5 the original 100 held-out items score the same as before (91), and the eight new-brand held-out items score 6/8. The remaining failures are mostly held-out items on engine-specific figures, specs printed more than once, unit conversion and comparisons, plus two new-brand abstentions (a fuel tank and a power figure asked in kW). The one visible failure is the Virtus 1.5 TSI power, printed as "150 (110)" with its PS (kW) unit only in the table heading. Median latency is 2.7 s (p90 3.1 s) at about 5,400 tokens per question.
+v2.6 reads units the parser used to leave as wording (engine speed in s-1, angles in radians, ranges, fuel splits, paired PS (kW) headings), fixes six strong hybrids that were stored as petrol, and picks variants that hold the asked value. The remaining held-out failures are on specs printed more than once, engine-specific figures, a unit conversion, a false premise and one messy wording. Median latency is 2.9 s at about 5,500 tokens per question.
 
 The earlier evaluations (`tools.run_rag_eval`, 44 items, and `tools.run_adversarial_eval`) take their answers from the database at run time. They measure grounding and refusal, but they cannot catch a wrong stored value, so their scores are not a measure of correctness.
 
@@ -154,7 +156,7 @@ The earlier evaluations (`tools.run_rag_eval`, 44 items, and `tools.run_adversar
 
 - Specifications are only as complete as the brochures that have been extracted. Values that came over from V1 and aren't confirmed by a brochure yet are labelled "Unverified (legacy)".
 - Images are found by search and belong to their owners; each image shows its source.
-- A brochure that prints several values for one spec (per fuel type, per gearbox, seats up or folded) keeps every value with its condition. A value printed without a unit is kept as wording, never given an assumed unit.
+- A brochure that prints several values for one spec (per fuel type, per gearbox, seats up or folded) keeps every value with its condition. A value printed without a unit is kept as wording, never given an assumed unit; a unit printed only in the table heading is used, including a paired heading such as "PS (kW)" over "115 (85)", which is kept only when the two figures agree.
 
 ## Known limitations
 

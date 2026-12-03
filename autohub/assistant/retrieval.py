@@ -89,10 +89,31 @@ def _labels(db: Session, variant_ids: Iterable[int]) -> dict[int, VariantLabel]:
     return {r[0]: VariantLabel(r[0], r[1], f"{r[2]} {r[3]} {r[4]}") for r in rows}
 
 
-def _model_variants(db: Session, model_ids: Sequence[int], limit: int = MAX_VARIANTS) -> list[int]:
+def _with_values_first(db: Session, variant_ids: list[int], keys: Sequence[str]) -> list[int]:
+    """``variant_ids`` with those that have any of ``keys`` recorded first, each group in its order.
+
+    A model-level question reads only the first few variants; without this, an edition with no
+    value for the asked spec ("Sierra #DARK") would hide the variants that have it.
+    """
+    if not variant_ids or not keys:
+        return variant_ids
+    wanted = {*keys, *(SIBLING_KEYS[k] for k in keys if k in SIBLING_KEYS)}
+    recorded = set(
+        db.execute(
+            select(VariantSpec.variant_id)
+            .join(SpecDefinition, SpecDefinition.id == VariantSpec.spec_definition_id)
+            .where(VariantSpec.variant_id.in_(variant_ids), SpecDefinition.key.in_(wanted))
+        ).scalars()
+    )
+    return sorted(variant_ids, key=lambda v: v not in recorded)  # stable: id order within each group
+
+
+def _model_variants(
+    db: Session, model_ids: Sequence[int], keys: Sequence[str] = (), limit: int = MAX_VARIANTS
+) -> list[int]:
     out: list[int] = []
     for model_id in model_ids:
-        out.extend(
+        ids = list(
             db.execute(
                 select(Variant.id)
                 .join(ModelGeneration, ModelGeneration.id == Variant.generation_id)
@@ -102,9 +123,9 @@ def _model_variants(db: Session, model_ids: Sequence[int], limit: int = MAX_VARI
                     Variant.is_active.is_(True),
                 )
                 .order_by(Variant.id)
-                .limit(limit)
             ).scalars()
         )
+        out.extend(_with_values_first(db, ids, keys)[:limit])
     return out
 
 
@@ -294,13 +315,18 @@ def _join(words: Iterable[str]) -> str:
 
 
 def select_variants(
-    db: Session, builder: EvidenceBuilder, resolved: ResolvedPlan, model_ids: Sequence[int]
+    db: Session,
+    builder: EvidenceBuilder,
+    resolved: ResolvedPlan,
+    model_ids: Sequence[int],
+    keys: Sequence[str] = (),
 ) -> list[int]:
     """Variants of ``model_ids`` that have the fuel, gearbox, drivetrain and spec values the question names.
 
     For a model with no such variant a ``catalogue`` statement says so ("Bolero is not offered with
     petrol; it is offered with: diesel"), and all its variants are used, so the answer can correct
-    the premise and still give the facts of what exists.
+    the premise and still give the facts of what exists. Within each model, variants that have a
+    value for one of ``keys`` (the specs asked about) come first.
     """
     plan = resolved.plan
     fuels = {f.lower() for f in plan.filters.fuel_type}
@@ -308,7 +334,7 @@ def select_variants(
     drives = {d.lower() for d in plan.filters.drivetrain}
     numeric = [f for f in plan.spec_filters if f.op in _OPS and f.value is not None]
     if not (fuels or gearboxes or drives or numeric):
-        return _model_variants(db, model_ids)
+        return _model_variants(db, model_ids, keys)
     rows = db.execute(
         select(Variant.id, ModelGeneration.model_id, Variant.fuel_type, Variant.transmission_type,
                Variant.drivetrain, Brand.name, VehicleModel.name)
@@ -384,7 +410,7 @@ def select_variants(
                                          f"{_OP_WORDS[item.op]}{bound}; recorded values: {shown}.",
                             refs={"model_id": model_id, "spec_key": item.key})  # fmt: skip
             matching = have or matching
-        chosen.extend(r[0] for r in matching[:MAX_VARIANTS])
+        chosen.extend(_with_values_first(db, [r[0] for r in matching], keys)[:MAX_VARIANTS])
     return chosen
 
 
@@ -485,13 +511,13 @@ def retrieve(
     keys = resolved.spec_keys or _key_spec_keys(db)
     if intent == "comparison":
         chosen = list(resolved.variant_ids) or [
-            v for m in resolved.model_ids for v in select_variants(db, builder, resolved, [m])[:3]
+            v for m in resolved.model_ids for v in select_variants(db, builder, resolved, [m], keys)[:3]
         ]
         variant_ids = chosen[:MAX_VARIANTS]
     else:
         limit = MAX_VARIANTS if intent == "spec_lookup" else 4
         variant_ids = (
-            list(resolved.variant_ids) or select_variants(db, builder, resolved, resolved.model_ids)
+            list(resolved.variant_ids) or select_variants(db, builder, resolved, resolved.model_ids, keys)
         )[:limit]
     _catalogue_evidence(db, builder, variant_ids)
     add_spec_evidence(db, builder, variant_ids, keys, note_missing=intent != "descriptive")
