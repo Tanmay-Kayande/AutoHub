@@ -4,15 +4,15 @@ AutoHub is a car research platform built on specifications taken from official m
 
 **Stack:** Python 3.13 · FastAPI · SQLAlchemy 2 · PostgreSQL 18 with pgvector · Alembic · Gemini (`gemini-3.5-flash` extraction, `gemini-3.5-flash-lite` assistant, `gemini-embedding-001` embeddings; AI Studio or Vertex AI) · Playwright (crawling) · Next.js 15 + Tailwind 4 (frontend).
 
-**Catalogue today:** 11 brands (Honda, Hyundai, Kia, Mahindra, Maruti Suzuki, MG, Nissan, Renault, Tata, Toyota, Volkswagen) · 100 models · 1,299 active variants · about 73,000 spec values from 130 brochure versions · 114 spec definitions.
+**Catalogue today:** 12 brands (Honda, Hyundai, Kia, Lexus, Mahindra, Maruti Suzuki, MG, Nissan, Renault, Tata, Toyota, Volkswagen) · 106 models · 1,319 active variants · about 74,000 spec values from 136 brochure versions · 115 spec definitions.
 
 ## What it does
 
-- **Ingestion.** Brand adapters (Honda, Hyundai, Kia, Mahindra, Maruti Suzuki, MG, Nissan, Renault, Tata, Toyota, Volkswagen) discover brochure PDFs on official sites under a polite crawl policy: `robots.txt`, per-host spacing, official domains only, TLS always verified. Downloads use conditional GET and a content-addressed store, so an unchanged brochure is never fetched or processed twice. Adapters also read each brand's published ex-showroom price range per model.
-- **Extraction.** Each new brochure version is sent to the LLM with a schema built from the spec taxonomy (114 definitions). Values are normalised to canonical units and written under a guarded rule: a weaker or emptier source never overwrites a better value, and every replacement is kept in history.
+- **Ingestion.** Brand adapters (Honda, Hyundai, Kia, Lexus, Mahindra, Maruti Suzuki, MG, Nissan, Renault, Tata, Toyota, Volkswagen) discover brochure PDFs on official sites under a polite crawl policy: `robots.txt`, per-host spacing, official domains only, TLS always verified. Downloads use conditional GET and a content-addressed store, so an unchanged brochure is never fetched or processed twice. Adapters also read each brand's published ex-showroom price range per model.
+- **Extraction.** Each new brochure version is sent to the LLM with a schema built from the spec taxonomy (115 definitions, including a hybrid's total system power next to its engine and motor figures). Values are normalised to canonical units and written under a guarded rule: a weaker or emptier source never overwrites a better value, and every replacement is kept in history.
   - A brochure too large for one answer (Tata Harrier, Safari) is extracted in parts: the variant list first, then batches of variants, merged into one run.
   - A PDF over Gemini's 50 MB limit is sent as its page text; the same file published under two links is extracted once.
-  - Variants are matched across brochures of a model even when worded differently ("Pure+ 1.2L Revotron 6MT" and "Pure + CNG 6MT"), and variants from an edition brochure carry the edition in their name ("#DARK").
+  - Variants are matched across brochures of a model even when worded differently ("Pure+ 1.2L Revotron 6MT" and "Pure + CNG 6MT", "ZX+ e:HEV" and "ZX+ 1.5L e:HEV Hybrid e-CVT"), and variants from an edition brochure carry the edition in their name ("#DARK").
   - A spec printed more than once keeps every value with its condition: "219 l (Rear seatback raised); 332 l (Rear seat folded)", "37 l (Petrol); 60 l (CNG)". When such wording is split from printed text it keeps no single main number, because the first figure may belong to another configuration.
 - **Catalogue API.** Brands, models, variants, specs grouped by category, side-by-side comparison, news, images, plus admin endpoints for curation and pipeline runs.
 - **Search.** Structured filters (fuel, transmission, price, any numeric spec), keyword, semantic (pgvector) and hybrid ranking (reciprocal rank fusion).
@@ -136,9 +136,9 @@ To run a production build next to a running `next dev`, give it its own output f
 - **Frozen:** reports pin the sha256 of the gold set and grader, and saved answers are never re-scored.
 - **Held out:** `--holdout FILE` adds items kept outside git; they are scored separately and their questions and answers are never printed.
 
-88 visible items cover all eleven brands: lookups, typos and Hinglish, near-identical model names, false premises, cars outside the catalogue, prompt injection, follow-ups, unit conversion and specs printed more than once. A further 108 items are held out; none of the fixes was tuned on them.
+101 visible items cover all twelve brands: lookups, typos and Hinglish, near-identical model names, false premises, cars outside the catalogue, prompt injection, follow-ups, unit conversion and specs printed more than once. A further 116 items are held out; none of the fixes was tuned on them.
 
-Results on 2 Dec 2026 (`gemini-3.5-flash-lite`, dev catalogue, 0 errors):
+Results on 2–3 Dec 2026 (`gemini-3.5-flash-lite`, dev catalogue, 0 errors):
 
 | Run | All | Visible | Held out |
 |---|---|---|---|
@@ -147,8 +147,11 @@ Results on 2 Dec 2026 (`gemini-3.5-flash-lite`, dev catalogue, 0 errors):
 | v2.4 code, larger sets (eight brands) | 153/166 (92%) | 62/66 (94%) | 91/100 (91%) |
 | v2.5 (eleven brands) | 178/190 (94%) | 81/82 (99%) | 97/108 (89.8%) |
 | v2.6 | 188/196 (96%) | 88/88 (100%) | 100/108 (92.6%) |
+| v2.7 (twelve brands, Lexus added) | 206/217 (95%) | 100/101 (99%) | 106/116 (91%) |
 
 v2.6 reads units the parser used to leave as wording (engine speed in s-1, angles in radians, ranges, fuel splits, paired PS (kW) headings), fixes six strong hybrids that were stored as petrol, and picks variants that hold the asked value. The remaining held-out failures are on specs printed more than once, engine-specific figures, a unit conversion, a false premise and one messy wording. Median latency is 2.9 s at about 5,500 tokens per question.
+
+v2.7 adds Lexus (13 visible and 8 held-out items), a total system power spec for hybrids, and keeps a follow-up that names no car on the conversation's car. Its one visible miss is a comparison answered correctly (273 kW against 181 kW) in wording the gold item does not accept; the item was left as written. The run came before the square-bracket heading fix below. Median latency is 2.7 s.
 
 The earlier evaluations (`tools.run_rag_eval`, 44 items, and `tools.run_adversarial_eval`) take their answers from the database at run time. They measure grounding and refusal, but they cannot catch a wrong stored value, so their scores are not a measure of correctness.
 
@@ -156,7 +159,7 @@ The earlier evaluations (`tools.run_rag_eval`, 44 items, and `tools.run_adversar
 
 - Specifications are only as complete as the brochures that have been extracted. Values that came over from V1 and aren't confirmed by a brochure yet are labelled "Unverified (legacy)".
 - Images are found by search and belong to their owners; each image shows its source.
-- A brochure that prints several values for one spec (per fuel type, per gearbox, seats up or folded) keeps every value with its condition. A value printed without a unit is kept as wording, never given an assumed unit; a unit printed only in the table heading is used, including a paired heading such as "PS (kW)" over "115 (85)", which is kept only when the two figures agree.
+- A brochure that prints several values for one spec (per fuel type, per gearbox, seats up or folded) keeps every value with its condition. A value printed without a unit is kept as wording, never given an assumed unit; a unit printed only in the table heading is used, including a paired heading such as "PS (kW)" over "115 (85)" or "kW [PS]" over "93 [126]", which is kept only when the two figures agree.
 
 ## Known limitations
 
@@ -164,6 +167,7 @@ The earlier evaluations (`tools.run_rag_eval`, 44 items, and `tools.run_adversar
 - The model page's key-spec tile shows the range of the main number only (Jimny boot: "219 l"); the variant spec table shows every value with its condition.
 - MG models have no prices: the MG adapter has no price source yet. The Nissan X-Trail has no price on Nissan's site.
 - Skoda is not covered: its brochures sit behind a lead form.
+- Lexus is the only luxury brand covered. Mercedes-Benz, Audi, Volvo, BMW and Mini refuse the crawler at their CDN (this is not worked around), Land Rover and Porsche publish specifications only in a configurator or as web pages, and Jaguar's Indian site lists no models.
 - Some brochures list engine/gearbox combinations rather than trims (Tata Punch, Mahindra Thar), so those models show powertrain rows instead of trim names.
 - Tata models have no images yet; image search needs a SerpApi budget.
 - Tata's `cars.tatamotors.com` served an expired TLS certificate when last checked, and TLS verification is never disabled; the adapter uses the official `tata.cars` site instead.
