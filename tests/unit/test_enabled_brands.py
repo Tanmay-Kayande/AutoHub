@@ -8,5 +8,5 @@ from autohub.ingestion.adapters.registry import available_keys
 
 def test_every_registered_adapter_is_enabled_by_default() -> None:
     enabled = set(Settings(_env_file=None).enabled_brand_keys)  # type: ignore[call-arg]
-    assert {"nissan", "volkswagen", "renault"} <= enabled
+    assert {"nissan", "volkswagen", "renault", "lexus"} <= enabled
     assert enabled == set(available_keys())
