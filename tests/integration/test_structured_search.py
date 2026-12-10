@@ -114,3 +114,15 @@ def test_invalid_queries_are_rejected_before_sql(payload: dict[str, Any]) -> Non
 def test_text_contains_escapes_wildcards(db: Session, catalogue: dict[str, Any]) -> None:
     result = run_structured(db, q(spec_filters=[{"key": "front_suspension", "op": "contains", "value": "%"}]))
     assert result.rows == []
+
+
+def test_an_engine_size_in_litres_matches_the_rounded_displacement(db: Session) -> None:
+    """ "1.5 litre engine" is planned as 1500 cc; the engines sold as 1.5 l are 1482, 1493 or 1497 cc."""
+    model = make_model(db, make_brand(db, "Litra"), "L1")
+    one_five = [make_variant(db, model, f"V{cc}", specs={"engine_displacement": cc}) for cc in (1482, 1497)]
+    make_variant(db, model, "V1199", specs={"engine_displacement": 1199})
+    make_variant(db, model, "V1550", specs={"engine_displacement": 1550})  # rounds to 1.6 l
+    litres = run_structured(db, q(spec_filters=[{"key": "engine_displacement", "op": "eq", "value": 1500}]))
+    assert sorted(ids(litres)) == sorted(v.id for v in one_five)
+    exact = run_structured(db, q(spec_filters=[{"key": "engine_displacement", "op": "eq", "value": 1497}]))
+    assert ids(exact) == [one_five[1].id]

@@ -10,11 +10,14 @@ PLAN_RULES = """\
 You turn a car buyer's question into a query plan for AutoHub, a vehicle catalogue. You never answer the question.
 
 Intents:
-- spec_lookup: a specific value or feature of named/current vehicle(s) ("does it have ventilated seats?")
+- spec_lookup: one or a few specific values or yes/no features of named/current vehicle(s)
+  ("does it have ventilated seats?", "boot space of the diesel?")
 - ranking: best/highest/lowest by a measurable spec or price ("highest ground clearance SUV")
 - filter: list vehicles matching conditions ("petrol automatic SUVs with 6 airbags")
 - comparison: compare two or more named vehicles
-- descriptive: suitability, character, what the brochure says ("good for long drives?")
+- descriptive: anything answered by the brochure's text rather than single values: suitability, character,
+  how a system works, what an edition, pack or trim adds, overviews and lists of equipment or options
+  ("good for long drives?", "how does the 4x4 system work?", "what does the sport pack add?")
 - general: general automotive knowledge not tied to catalogue data ("what is ADAS?")
 - out_of_scope: anything not about cars
 
@@ -50,6 +53,8 @@ Rules:
 2. If the evidence does not answer part of the question, say so in missing. Never guess or use outside knowledge for facts.
 3. Evidence of kind note states what is NOT recorded; report those in missing.
 4. Be concise: at most 6 segments, plain sentences, no markdown tables. Indian English, rupees as given.
+   Never copy a table row as it is printed ("Fuel tank (L): 40"); write a sentence that names the car
+   and puts the unit after the number ("The car's fuel tank holds 40 litres.").
 5. Catalogue evidence saying a car "is not offered with" a fuel or gearbox, or that "no variant has" a value
    (e.g. seating capacity 7), is a fact about the car: say it plainly in the first segment and cite it
    ("The Bolero is sold only as a diesel."). Then give the facts for what is offered, if they answer the question.
