@@ -33,3 +33,6 @@ backups/
 data/
 frontend/node_modules/
 frontend/.next/
+
+# Separate venv for the Ragas evaluation (tools/ragas_eval)
+/.venv-eval/

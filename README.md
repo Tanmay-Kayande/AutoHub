@@ -108,6 +108,7 @@ API docs: `http://127.0.0.1:8001/docs`. Health: `/health`.
 | `python -m tools.renormalize_specs [--all] [--commit]` | Re-parse stored numbers after a parser fix; `--all` also rewrites numbers that now parse differently (dry run by default) |
 | `python -m tools.clean_variants [--commit]` | Repair variants: fill missing fuel/gearbox codes, retire superseded V1 rows, name edition variants, merge duplicates worded differently (dry run by default) |
 | `python -m tools.independent_eval [--holdout FILE] [--only ids]` | Independent black-box evaluation of the assistant over the HTTP API, against answers read from the brochures (needs `AUTOHUB_EVAL_EMAIL` / `AUTOHUB_EVAL_PASSWORD` and a running API; uses the live LLM) |
+| `.venv-eval/Scripts/python -m tools.ragas_eval [--holdout FILE] [--dry-run]` | Ragas evaluation of free-text answers and retrieval (faithfulness, context recall/precision, factual correctness), black box over the HTTP API; runs in its own venv, see [Evaluation](#free-text-answers-ragas) |
 | `python -m tools.run_adversarial_eval` / `python -m tools.run_rag_eval` | Earlier evaluations with answers taken from the database (they check grounding, not whether the stored data is right) |
 | `python -m tools.reextract extract\|write [--brands ...] [--models ...] [--force] [--commit]` | Extract brochures under the current prompt and write them in a second, dry-run-by-default step; `--force` extracts named models again |
 | `python -m tools.provision_app_role` | Create/update the app database role (row access only; password from `AUTOHUB_APP_DB_PASSWORD`) |
@@ -152,6 +153,25 @@ Results on 2–3 Dec 2026 (`gemini-3.5-flash-lite`, dev catalogue, 0 errors):
 v2.6 reads units the parser used to leave as wording (engine speed in s-1, angles in radians, ranges, fuel splits, paired PS (kW) headings), fixes six strong hybrids that were stored as petrol, and picks variants that hold the asked value. The remaining held-out failures are on specs printed more than once, engine-specific figures, a unit conversion, a false premise and one messy wording. Median latency is 2.9 s at about 5,500 tokens per question.
 
 v2.7 adds Lexus (13 visible and 8 held-out items), a total system power spec for hybrids, and keeps a follow-up that names no car on the conversation's car. Its one visible miss is a comparison answered correctly (273 kW against 181 kW) in wording the gold item does not accept; the item was left as written. The run came before the square-bracket heading fix below. Median latency is 2.7 s.
+
+### Free-text answers (Ragas)
+
+The independent evaluation grades numbers. `tools.ragas_eval` covers what it cannot: prose answers (features, descriptions, comparisons, false premises) and retrieval on its own. It uses the same black-box client and the same rules (references written from the brochures, errors score 0, a held-out file that is never printed) and scores each answer with [Ragas](https://docs.ragas.io) metrics, judged by `gemini-3.5-flash`:
+
+- **faithfulness:** every claim in the answer is supported by the passages the API returned;
+- **context recall / precision:** the passages contain what the brochure says, ranked near the top (precision over the top 10);
+- **factual correctness:** the answer agrees with the brochure reference.
+
+The judge is an LLM, so its scores are a signal to check against hand labels, not ground truth. Ragas is not an app dependency: it runs in its own venv and sends no telemetry.
+
+```bash
+uv venv .venv-eval --python 3.12
+uv pip install --python .venv-eval -r tools/ragas_eval/requirements.txt
+.venv-eval/Scripts/python -m tools.ragas_eval --dry-run --limit 3        # API only, no judge calls
+.venv-eval/Scripts/python -m tools.ragas_eval --holdout data/eval/ragas_holdout.json
+```
+
+It needs `AUTOHUB_EVAL_EMAIL` / `AUTOHUB_EVAL_PASSWORD`, a running API, and `GEMINI_API_KEY` (with `GEMINI_USE_VERTEXAI=true` for a Vertex AI key) for the judge.
 
 The earlier evaluations (`tools.run_rag_eval`, 44 items, and `tools.run_adversarial_eval`) take their answers from the database at run time. They measure grounding and refusal, but they cannot catch a wrong stored value, so their scores are not a measure of correctness.
 
