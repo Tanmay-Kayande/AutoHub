@@ -1,0 +1,8 @@
+# Eval-only dependencies for `python -m tools.ragas_eval`. Install into the separate .venv-eval
+# (Python 3.12), never into the app's environment:
+#   uv venv .venv-eval --python 3.12
+#   uv pip install --python .venv-eval -r tools/ragas_eval/requirements.txt
+ragas==0.4.4
+instructor[google-genai]==1.18.0
+google-genai==3.7.0
+httpx==0.29.0

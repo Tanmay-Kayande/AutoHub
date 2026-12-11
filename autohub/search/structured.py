@@ -154,6 +154,17 @@ def _name_match(column: Any, slug_column: Any, names: list[str]) -> ColumnElemen
     return or_(func.lower(column).in_(lowered), slug_column.in_(lowered))
 
 
+def litre_band(key: str, op: str, value: float) -> tuple[float, float] | None:
+    """The cc range ``[low, high)`` an engine size in litres names, or None for an exact figure.
+
+    "1.5 litre" is planned as 1500 cc, but the engines sold as 1.5 l are 1482, 1493 or 1497 cc:
+    a whole hundred stands for the litre class (1450 up to 1550). 1497 stays exact.
+    """
+    if key != "engine_displacement" or op != "eq" or value <= 0 or value % 100:
+        return None
+    return value - 50, value + 50
+
+
 def _spec_condition(spec_filter: SpecFilter, definition_id: int) -> ColumnElement[bool]:
     vs = aliased(VariantSpec)
     base = and_(vs.variant_id == Variant.id, vs.spec_definition_id == definition_id)
@@ -174,6 +185,9 @@ def _spec_condition(spec_filter: SpecFilter, definition_id: int) -> ColumnElemen
         )
     value = spec_filter.value
     column = vs.value_num
+    band = litre_band(spec_filter.key, op, float(value)) if value is not None else None
+    if band is not None:
+        return exists().where(base, vs.status == "present", column >= band[0], column < band[1])
     comparisons: dict[str, ColumnElement[bool]] = {
         "eq": column == value,
         "ne": column != value,

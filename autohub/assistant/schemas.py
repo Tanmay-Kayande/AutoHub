@@ -43,7 +43,10 @@ class QueryPlan(BaseModel):
     sort_key: str | None = Field(description="numeric spec key or 'price' for rankings, else null")
     sort_direction: Literal["asc", "desc"] | None
     group_by_model: bool = Field(description="true when the user asks about models/cars rather than variants")
-    semantic_query: str | None = Field(description="short search phrase for descriptive context, else null")
+    semantic_query: str | None = Field(
+        description="short phrase to search the brochure text for the topic asked about "
+        "(e.g. 'sport pack features'), for any question about named or current vehicles; else null"
+    )
 
 
 SegmentKind = Literal["verified_fact", "sourced_info", "explanation"]

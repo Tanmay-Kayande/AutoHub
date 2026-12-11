@@ -47,6 +47,8 @@ _NUMBER = re.compile(
     r"(?=(?i:mm|cm|kwh|kw|kg|kmpl|km|l|ps|bhp|hp|nm|cc|rpm)?(?![A-Za-z\d]|[.,]\d))"
 )
 _STANDALONE = re.compile(r"\d+(?:[.,]\d+)*")
+# Thousands grouped with a space within one line, as brochure pages print them ("4 330", "1 790").
+_SPACE_GROUPED = re.compile(r"(?<![\d.,])\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?![\d]|[.,]\d)")
 OUT_OF_SCOPE_TEXT = (
     "I can help with questions about the cars in AutoHub's catalogue: specifications, features, "
     "comparisons and which models fit your needs."
@@ -85,6 +87,14 @@ def _numbers(text: str, names: re.Pattern[str] | None = None) -> set[str]:
     if names is not None:
         text = names.sub(" ", text)
     return {n.replace(",", "") for n in _NUMBER.findall(text)}
+
+
+def _evidence_numbers(text: str, names: re.Pattern[str] | None = None) -> set[str]:
+    """Numbers an evidence item supports: those of ``_numbers`` plus space-grouped thousands."""
+    if names is not None:
+        text = names.sub(" ", text)
+    grouped = {re.sub(r"\D", "", m) for m in _SPACE_GROUPED.findall(text)}
+    return _numbers(text) | grouped
 
 
 def _name_pattern(evidence: list[Evidence]) -> re.Pattern[str] | None:
@@ -132,7 +142,7 @@ def verify(answer: AnswerOut, evidence: list[Evidence]) -> tuple[AnswerOut, list
         if kind == "explanation":
             cited = []
         numbers = _numbers(segment.text, names)
-        allowed = set().union(*(_numbers(by_id[i].text, names) for i in cited)) if cited else set()
+        allowed = set().union(*(_evidence_numbers(by_id[i].text, names) for i in cited)) if cited else set()
         unsupported = numbers - allowed
         if unsupported:
             flags.append(f"segment {index}: dropped, number(s) {sorted(unsupported)} not in cited evidence")

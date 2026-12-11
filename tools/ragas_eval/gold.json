@@ -1,0 +1,209 @@
+{
+ "version": "2026-12-06a",
+ "about": "Reference answers written by hand from the manufacturers' brochure PDFs (text layer), never from the AutoHub database or its LLM extraction. 'source' names the brochure (first 6 hex of its sha256 under data/brochures) and page. Edit a reference only when the brochure says otherwise, and record why.",
+ "items": [
+  {
+   "id": "creta-knight",
+   "category": "descriptive",
+   "question": "What is different about the Hyundai Creta Knight edition?",
+   "reference": "The Creta Knight has all-black exteriors and all-black interiors with brass coloured inserts. It gets an exclusive Knight emblem, black painted front and rear skid plates, matte black Hyundai and Creta emblems, a black painted parametric grille, black alloys with red brake calipers, sporty metal pedals, and exclusive black upholstery with brass stitching and piping.",
+   "source": "Hyundai Creta 483b8a p10: 'Knight has arrived'"
+  },
+  {
+   "id": "creta-turbo-manual",
+   "category": "false_premise",
+   "question": "Can I get the Hyundai Creta 1.5 turbo petrol with a manual gearbox?",
+   "reference": "No. The Creta's 1.5 l turbo petrol is offered only with a 7-speed DCT automatic. A manual (6-speed) is available with the 1.5 l petrol, which also comes with an iVT, and with the 1.5 l diesel, which also comes with a 6-speed automatic.",
+   "source": "Hyundai Creta 483b8a p9: '1.5l Petrol [6MT and iVT] 1.5l Diesel [6MT and 6AT] 1.5l Petrol turbo [7DCT]'"
+  },
+  {
+   "id": "creta-standard-safety",
+   "category": "feature_list",
+   "question": "What safety features are standard on the Hyundai Creta?",
+   "reference": "The Creta has 36 standard safety features, including six airbags as standard, ESC, VSM, hill-start assist control and all-wheel disc brakes. Hyundai quotes 70+ advanced safety features in total.",
+   "source": "Hyundai Creta 483b8a p8: '70+ advanced safety features including six airbags, as standard'; '36 Standard safety features'"
+  },
+  {
+   "id": "creta-electric-charging",
+   "category": "descriptive",
+   "question": "How does charging work on the Hyundai Creta Electric?",
+   "reference": "The Creta Electric supports DC fast charging from 10% to 80% in 39 minutes, and AC charging with a 7.4 kW smart connected wall box charger, which takes about 6 hours from 10% to 100% (for the 42 kWh pack). A portable charging cable is also offered.",
+   "source": "Hyundai Creta Electric 8149b9 p6: charging page"
+  },
+  {
+   "id": "creta-electric-v2l",
+   "category": "feature_lookup",
+   "question": "Can the Hyundai Creta Electric power my appliances?",
+   "reference": "Yes. The Creta Electric has Vehicle-to-Load (V2L), which can power appliances inside and outside the car. For V2L outside the car, the connector gun is an accessory sold separately.",
+   "source": "Hyundai Creta Electric 8149b9 p9: 'Vehicle-to-Load (V2L): Power your appliances inside and outside the car'"
+  },
+  {
+   "id": "creta-electric-dashcam",
+   "category": "near_twin",
+   "question": "Does every Hyundai Creta Electric come with a dashcam?",
+   "reference": "No. On the Creta Electric, the dashcam and the rear wireless charger are available in the Knight edition only.",
+   "source": "Hyundai Creta Electric 8149b9 p7 and p11: 'Available in Knight edition only'"
+  },
+  {
+   "id": "venue-adas",
+   "category": "feature_list",
+   "question": "Which ADAS features does the Hyundai Venue get?",
+   "reference": "The Hyundai Venue has Hyundai SmartSense Level 2 ADAS with 16 features, including Forward Collision Warning and Forward Collision-Avoidance Assist for cars, pedestrians, cycles and junction turning, Lane Keeping Assist, Lane Departure Warning, Lane Following Assist, Leading Vehicle Departure Alert, Smart Cruise Control with Stop & Go, and High Beam Assist.",
+   "source": "Hyundai Venue 4ccc5d p13: 'ADAS Level 2 (16 features)'"
+  },
+  {
+   "id": "venue-engines",
+   "category": "descriptive",
+   "question": "What engine options does the Hyundai Venue have?",
+   "reference": "The Venue has three powertrains: a 1.2 l Kappa MPi petrol (83 PS, 114.7 Nm), a 1.0 l Kappa Turbo GDi petrol (120 PS, 172 Nm) and a 1.5 l U2 CRDi diesel (116 PS, 250 Nm). It also offers Eco, Normal and Sport drive modes, Sand, Mud and Snow traction modes, and paddle shifters.",
+   "source": "Hyundai Venue 4ccc5d p15: powertrain page"
+  },
+  {
+   "id": "venue-cabin",
+   "category": "descriptive",
+   "question": "What is the interior of the Hyundai Venue like?",
+   "reference": "The Venue's cabin has a terrazzo-textured crashpad finish, a coffee-table centre console with moon white surround ambient lighting, a D-cut steering wheel, a leatherette armrest and a dual tone dark navy and dove grey theme. It has a dual 12.3-inch curved panoramic display, a 375 litre boot, a 60:40 split rear seat with 2-step recline, and a rear window sunshade.",
+   "source": "Hyundai Venue 4ccc5d p5, p6, p8"
+  },
+  {
+   "id": "exter-cng",
+   "category": "descriptive",
+   "question": "Tell me about the Hyundai Exter CNG.",
+   "reference": "The Exter CNG uses a 1.2 l bi-fuel Kappa petrol engine with a company-fitted dual cylinder CNG setup, making 69 PS and 95.2 Nm on CNG. It has a CNG switch, a CNG filling nozzle near the petrol filling area, an underbody mounted spare wheel and 225 l of boot space.",
+   "source": "Hyundai Exter 33e4fe p8: Hy-CNG Duo page"
+  },
+  {
+   "id": "exter-dashcam",
+   "category": "feature_lookup",
+   "question": "Does the Hyundai Exter have a dashcam?",
+   "reference": "Yes. The Exter offers a dashcam, along with an electric sunroof, wireless Android Auto and Apple CarPlay, and an 8-inch HD audio video navigation system.",
+   "source": "Hyundai Exter 33e4fe p5: 'Dashcam'"
+  },
+  {
+   "id": "seltos-adas",
+   "category": "descriptive",
+   "question": "How advanced is the ADAS on the new Kia Seltos?",
+   "reference": "The all-new Seltos has ADAS Level 2+ with 28 autonomous features, such as Front Collision Warning and Avoidance Assist (including junction crossing, lane change oncoming and junction turning), Lane Keeping Assist, High Beam Assist, and Smart Cruise Control with Stop and Go.",
+   "source": "Kia Seltos 632dc7 p8: 'ADAS Level 2+ ... using 28 autonomous features'"
+  },
+  {
+   "id": "seltos-htko-manual-ventilated",
+   "category": "false_premise",
+   "question": "Does the Kia Seltos HTK(O) manual get ventilated front seats?",
+   "reference": "No. On the Seltos HTK(O), front ventilated seats and the 8-way power driver seat are for the automatic only. HTX and above get front ventilated seats.",
+   "source": "Kia Seltos 632dc7 p10: HTK(O) 'Automatic only: Front Ventilated Seats'"
+  },
+  {
+   "id": "seltos-syros-audio",
+   "category": "comparison",
+   "question": "Which premium sound systems do the Kia Seltos and Kia Syros get?",
+   "reference": "The Kia Seltos gets a Bose Premium Sound System with 8 speakers. The Kia Syros gets a Harman Kardon premium 8-speaker sound system.",
+   "source": "Kia Seltos 632dc7 p4: 'Bose Premium Sound System with 8 Speakers'; Kia Syros 25f98b p7: 'Harman Kardon Premium 8 Speakers Sound System'"
+  },
+  {
+   "id": "seltos-driver-comfort",
+   "category": "feature_list",
+   "question": "What comfort features does the Kia Seltos offer the driver?",
+   "reference": "The Seltos offers a 10-way power driver seat with power lumbar adjustment, a driver seat welcome retract function, an integrated memory system for the driver seat and ORVMs, front ventilated seats, dual zone automatic temperature control, a smart air purifier with AQI display and a smartphone wireless charger.",
+   "source": "Kia Seltos 632dc7 p4, p5"
+  },
+  {
+   "id": "seltos-bncap",
+   "category": "feature_lookup",
+   "question": "What safety rating did the new Kia Seltos get?",
+   "reference": "The all-new Seltos is rated 5 stars, scoring 31.70/32.00 for adult occupant protection and 45.00/49.00 for child occupant protection.",
+   "source": "Kia Seltos 632dc7 p1"
+  },
+  {
+   "id": "nexon-audio",
+   "category": "feature_lookup",
+   "question": "What sound system does the Tata Nexon have?",
+   "reference": "The Nexon has JBL-branded 9 speakers with a subwoofer, with AudioWorx sound processing, played through a 26.03 cm floating infotainment system by Harman.",
+   "source": "Tata Nexon d590ff p16, p17"
+  },
+  {
+   "id": "nexon-safety",
+   "category": "feature_list",
+   "question": "How safe is the Tata Nexon, and what safety equipment does it have?",
+   "reference": "The Nexon has 6 airbags, ESP and ISOFIX as standard, 3-point ELR seat belts for all seats, a 360-degree HD surround view system with front parking sensors, blind view monitor, tyre pressure monitoring system, auto headlamps with rain-sensing wipers, an auto-dimming IRVM, rear defogger, and emergency (E-Call) and breakdown (B-Call) assistance.",
+   "source": "Tata Nexon d590ff p10, p11"
+  },
+  {
+   "id": "fronx-hybrid",
+   "category": "descriptive",
+   "question": "How does the Maruti Suzuki Fronx's hybrid system work?",
+   "reference": "The Fronx's 1.0 l Turbo Boosterjet engine is paired with Progressive Smart Hybrid Technology: a lithium-ion battery and an integrated starter generator recover braking energy and give torque assistance for a more fuel-efficient drive. It is offered with a 6-speed automatic with paddle shifters.",
+   "source": "Maruti Fronx 737cc1 p6, p7"
+  },
+  {
+   "id": "zrv-hybrid",
+   "category": "descriptive",
+   "question": "How does the Honda ZR-V's hybrid system work?",
+   "reference": "The Honda ZR-V is a self-charging strong hybrid. Its e:HEV system pairs a 2.0 l direct-injection Atkinson-cycle engine with two motors and a lithium-ion battery, and automatically switches between EV Drive (motor only, engine off), Hybrid Drive (the engine generates power while the battery assists) and Engine Drive (the engine drives the wheels directly at high-speed cruising). It makes 315 Nm and does 0-100 km/h in 7.9 seconds.",
+   "source": "Honda ZR-V 5c21ce p2-p5"
+  },
+  {
+   "id": "zrv-adas",
+   "category": "feature_list",
+   "question": "What does Honda SENSING include on the ZR-V?",
+   "reference": "Honda SENSING on the ZR-V includes the Collision Mitigation Braking System, Road Departure Mitigation System, Lane Keeping Assist System, Auto High-Beam, Lead Car Departure Notification System, and Adaptive Cruise Control with Low Speed Follow.",
+   "source": "Honda ZR-V 5c21ce p13"
+  },
+  {
+   "id": "venue-vs-creta-electric-adas",
+   "category": "comparison",
+   "question": "Does the Hyundai Venue or the Creta Electric have more ADAS features?",
+   "reference": "The Creta Electric has more: Hyundai SmartSense Level 2 ADAS with 20 features, against 16 features on the Venue.",
+   "source": "Hyundai Creta Electric 8149b9 p10: 'Level 2 ADAS 20 Features'; Hyundai Venue 4ccc5d p13: 'ADAS Level 2 (16 features)'"
+  },
+  {
+   "id": "kiger-highlights",
+   "category": "feature_list",
+   "question": "What are the key features of the Renault Kiger?",
+   "reference": "The Renault Kiger has a turbocharged engine with 3 multi-sense driving modes, a multi-view camera, wireless smartphone replication, tri-octa LED headlamps, ventilated leatherette front seats, 6 airbags as standard, 205 mm ground clearance and a 405 L boot.",
+   "source": "Renault Kiger 50884e p2, p5, p7"
+  },
+  {
+   "id": "kiger-safety",
+   "category": "feature_list",
+   "question": "What safety features does the Renault Kiger come with?",
+   "reference": "The Kiger has 21 standard safety features, including 6 airbags, a tyre pressure monitoring system, hill start assist (holds brake pressure for three seconds), electronic stability program, traction control system, and ABS with EBD and brake assist.",
+   "source": "Renault Kiger 50884e p8"
+  },
+  {
+   "id": "bolero-neo-drive",
+   "category": "false_premise",
+   "question": "Is the Mahindra Bolero Neo front-wheel drive?",
+   "reference": "No. The Bolero Neo is rear-wheel drive, with Multi-Terrain Technology that distributes torque to keep traction, on a body-on-frame construction.",
+   "source": "Mahindra Bolero Neo 50668f p8: 'Paired with rear-wheel drive'; p9: 'BoF (Body-on-Frame) construction'"
+  },
+  {
+   "id": "bolero-neo-seating",
+   "category": "feature_lookup",
+   "question": "How many people can the Mahindra Bolero Neo seat?",
+   "reference": "The Bolero Neo seats 7, in a 5+2 configuration.",
+   "source": "Mahindra Bolero Neo 50668f p11: 'Seating Capacity 7 seats (5+2 configuration)'"
+  },
+  {
+   "id": "taigun-variants",
+   "category": "feature_list",
+   "question": "What variants is the Volkswagen Taigun available in?",
+   "reference": "The new Taigun comes in Comfortline, Highline, Highline Plus and Topline variants, plus sportier GT Line and GT Plus Sport variants, grouped into Chrome and Sport ranges.",
+   "source": "Volkswagen Taigun 31a6cb p7: variants page"
+  },
+  {
+   "id": "taigun-design",
+   "category": "descriptive",
+   "question": "What are the design highlights of the new Volkswagen Taigun?",
+   "reference": "The new Taigun has a front grille with a light band, an illuminated front logo, an illuminated rear logo, glossy black alloys, infinity LED tail lamps with arrival and departure animations, and LED headlamps.",
+   "source": "Volkswagen Taigun 31a6cb p4, p5"
+  },
+  {
+   "id": "exter-knight",
+   "category": "descriptive",
+   "question": "What is special about the Hyundai Exter Knight edition?",
+   "reference": "The Exter Knight has matte black Exter and Hyundai logos, an exclusive Knight emblem, dark grey side sill and bumper garnish, sporty black R15 alloys with red front brake calipers, an all-black interior theme with brass accents and stitching, black semi-fabric upholstery, a black D-cut steering wheel and amber footwell lighting. It is also available with Hy-CNG Duo.",
+   "source": "Hyundai Exter 33e4fe p9"
+  }
+ ]
+}

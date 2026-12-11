@@ -31,8 +31,8 @@ from autohub.db.models import (
     VehicleModel,
 )
 from autohub.search.embedder import EmbeddingProvider
-from autohub.search.service import SearchScope, hybrid_search
-from autohub.search.structured import run_structured
+from autohub.search.service import SearchHit, SearchScope, hybrid_search
+from autohub.search.structured import litre_band, run_structured
 from autohub.specs.formatting import format_number, format_spec_value
 
 logger = logging.getLogger(__name__)
@@ -41,6 +41,11 @@ MAX_EVIDENCE = 40
 MAX_CHARS = 14000
 MAX_VARIANTS = 8
 CONTEXT_HITS = 6
+# Brochure passages a lookup or comparison reads beside its spec rows ("does it have V2L?" is
+# rarely a spec key), and the per-car minimum when several cars are asked about.
+LOOKUP_CONTEXT_HITS = 4
+MIN_HITS_PER_MODEL = 2
+PASSAGE_CHARS = 1500
 
 
 def evidence_kind(source_type: str) -> EvidenceKind:
@@ -52,6 +57,14 @@ class EvidenceBuilder:
     items: list[Evidence] = field(default_factory=list)
     _seen: set[str] = field(default_factory=set)
     _chars: int = 0
+    # Room kept for brochure passages added last, so spec rows cannot use up the whole budget.
+    _reserved_items: int = 0
+    _reserved_chars: int = 0
+
+    def reserve(self, texts: Sequence[str]) -> None:
+        """Keep room for ``texts`` (at most half the budget, so the spec rows always get the rest)."""
+        self._reserved_items = min(len(texts), MAX_EVIDENCE // 2)
+        self._reserved_chars = min(sum(len(t) for t in texts), MAX_CHARS // 2)
 
     def add(
         self,
@@ -61,8 +74,11 @@ class EvidenceBuilder:
         source: dict[str, Any] | None = None,
         refs: dict[str, Any] | None = None,
         confidence: float | None = None,
+        reserved: bool = False,
     ) -> None:
-        if text in self._seen or len(self.items) >= MAX_EVIDENCE or self._chars + len(text) > MAX_CHARS:
+        max_items = MAX_EVIDENCE - (0 if reserved else self._reserved_items)
+        max_chars = MAX_CHARS - (0 if reserved else self._reserved_chars)
+        if text in self._seen or len(self.items) >= max_items or self._chars + len(text) > max_chars:
             return
         self._seen.add(text)
         self._chars += len(text)
@@ -252,19 +268,59 @@ def _catalogue_evidence(db: Session, builder: EvidenceBuilder, variant_ids: Sequ
         builder.add("catalogue", text, refs={"variant_id": variant.id, "model_id": label.model_id})
 
 
-def _context_evidence(
+class _QueryOnce:
+    """Embeds the query once when several cars are searched with it (one call, not one per car)."""
+
+    def __init__(self, inner: EmbeddingProvider) -> None:
+        self.inner = inner
+        self.name = inner.name
+        self.model = inner.model
+        self.dimensions = inner.dimensions
+        self._cache: dict[str, list[float]] = {}
+
+    def embed_documents(self, texts: Sequence[str]) -> list[list[float]]:
+        return self.inner.embed_documents(texts)
+
+    def embed_query(self, text: str) -> list[float]:
+        if text not in self._cache:
+            self._cache[text] = self.inner.embed_query(text)
+        return self._cache[text]
+
+
+DESCRIPTIVE_TYPES = ("brochure_page", "spec_group", "model")
+
+
+def _context_hits(
     db: Session,
-    builder: EvidenceBuilder,
     embedder: EmbeddingProvider | None,
     query: str,
     model_ids: Sequence[int],
-) -> None:
-    scope = SearchScope(model_ids=list(model_ids), entity_types=["brochure_page", "spec_group", "model"])
-    try:
-        hits, _ = hybrid_search(db, embedder, query, scope=scope, limit=CONTEXT_HITS)
-    except Exception as exc:  # search is supporting context; the SQL facts still stand
-        logger.warning("assistant_context_search_failed error=%s", exc)
-        return
+    *,
+    entity_types: Sequence[str],
+    limit: int,
+) -> list[SearchHit]:
+    """Search hits for ``query``; with several cars, each car's own best hits (one shared search
+    lets the car with more matching pages crowd the other one out of a comparison)."""
+    groups = [list(model_ids)] if len(model_ids) <= 1 else [[m] for m in model_ids]
+    per_group = limit if len(groups) == 1 else max(MIN_HITS_PER_MODEL, limit // len(groups))
+    search_embedder = _QueryOnce(embedder) if embedder is not None and len(groups) > 1 else embedder
+    hits: list[SearchHit] = []
+    for group in groups:
+        scope = SearchScope(model_ids=group, entity_types=list(entity_types))
+        try:
+            found, _ = hybrid_search(db, search_embedder, query, scope=scope, limit=per_group)
+        except Exception as exc:  # search is supporting context; the SQL facts still stand
+            logger.warning("assistant_context_search_failed error=%s", exc)
+            return hits
+        hits.extend(found)
+    return hits
+
+
+def _hit_text(hit: SearchHit) -> str:
+    return hit.content[:PASSAGE_CHARS] if hit.entity_type == "brochure_page" else hit.content[:1200]
+
+
+def _add_hits(builder: EvidenceBuilder, hits: Sequence[SearchHit]) -> None:
     for hit in hits:
         meta = hit.meta
         if hit.entity_type == "brochure_page":
@@ -277,16 +333,29 @@ def _context_evidence(
             }
             builder.add(
                 "brochure_fact",
-                hit.content[:1500],
+                _hit_text(hit),
                 source=source,
                 refs={"model_id": hit.model_id, "embedding_id": hit.id},
+                reserved=True,
             )
         else:
             builder.add(
                 "catalogue",
-                hit.content[:1200],
+                _hit_text(hit),
                 refs={"model_id": hit.model_id, "variant_id": hit.variant_id, "embedding_id": hit.id},
+                reserved=True,
             )
+
+
+def _context_evidence(
+    db: Session,
+    builder: EvidenceBuilder,
+    embedder: EmbeddingProvider | None,
+    query: str,
+    model_ids: Sequence[int],
+) -> None:
+    hits = _context_hits(db, embedder, query, model_ids, entity_types=DESCRIPTIVE_TYPES, limit=CONTEXT_HITS)
+    _add_hits(builder, hits)
 
 
 # "Automatic" in everyday speech covers every two-pedal gearbox, single-speed EVs included.
@@ -363,7 +432,12 @@ def select_variants(
 
     def meets(row: Any, item: Any) -> bool:
         value = values.get((row[0], item.key))
-        return value is not None and bool(_OPS[item.op](float(value), item.value, item.value_max))
+        if value is None:
+            return False
+        band = litre_band(item.key, item.op, float(item.value))
+        if band is not None:
+            return band[0] <= float(value) < band[1]
+        return bool(_OPS[item.op](float(value), item.value, item.value_max))
 
     chosen: list[int] = []
     for model_id in model_ids:
@@ -508,6 +582,23 @@ def retrieve(
                 db, builder, embedder, resolved.plan.semantic_query or question, resolved.model_ids
             )
         return builder.items
+    # Brochure text for every vehicle question: a lookup about something that is not a spec key
+    # ("can it power my appliances?") or about an edition is answered by a brochure page, not by
+    # spec rows. The hits are fetched first so their room is kept while the spec rows are added.
+    descriptive = intent == "descriptive"
+    hits = (
+        _context_hits(
+            db,
+            embedder,
+            resolved.plan.semantic_query or question,
+            resolved.model_ids,
+            entity_types=DESCRIPTIVE_TYPES if descriptive else ("brochure_page",),
+            limit=CONTEXT_HITS if descriptive else LOOKUP_CONTEXT_HITS,
+        )
+        if resolved.model_ids or descriptive  # descriptive without a car: as before, all cars
+        else []
+    )
+    builder.reserve([_hit_text(h) for h in hits])
     keys = resolved.spec_keys or _key_spec_keys(db)
     if intent == "comparison":
         chosen = list(resolved.variant_ids) or [
@@ -522,6 +613,5 @@ def retrieve(
     _catalogue_evidence(db, builder, variant_ids)
     add_spec_evidence(db, builder, variant_ids, keys, note_missing=intent != "descriptive")
     add_conversions(builder, question)
-    if intent == "descriptive":
-        _context_evidence(db, builder, embedder, resolved.plan.semantic_query or question, resolved.model_ids)
+    _add_hits(builder, hits)
     return builder.items
