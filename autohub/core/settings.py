@@ -11,8 +11,9 @@ from __future__ import annotations
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlparse
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from autohub.core.errors import ConfigurationError
@@ -98,8 +99,28 @@ class Settings(BaseSettings):
 
     # --- API ---
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
-    scheduler_enabled: bool = True
+    # Off by default: the monthly pipeline runs in exactly one dedicated process
+    # (`python -m autohub.jobs.worker`), never in every web replica.
+    scheduler_enabled: bool = False
     rate_limit_enabled: bool = True
+
+    @model_validator(mode="after")
+    def _production_guards(self) -> Settings:
+        """Refuse to start in production with development defaults that would be unsafe or broken."""
+        if not self.is_production:
+            return self
+        origins = self.cors_origin_list
+        if not origins:
+            raise ValueError("CORS_ORIGINS must name the hosted frontend origin in production")
+        for origin in origins:
+            host = (urlparse(origin).hostname or "").lower()
+            if origin == "*" or host in {"localhost", "127.0.0.1", "0.0.0.0", "::1"}:
+                raise ValueError(
+                    f"CORS_ORIGINS contains {origin!r}; set the hosted frontend origin in production"
+                )
+            if not origin.startswith("https://"):
+                raise ValueError(f"CORS_ORIGINS entry {origin!r} must be https:// in production")
+        return self
 
     @field_validator("extraction_thinking_level", mode="before")
     @classmethod
@@ -107,6 +128,10 @@ class Settings(BaseSettings):
         return None if isinstance(value, str) and not value.strip() else value
 
     # ------------------------------------------------------------------ helpers
+    @property
+    def is_production(self) -> bool:
+        return self.environment.strip().lower() == "production"
+
     @property
     def enabled_brand_keys(self) -> list[str]:
         return [b.strip().lower() for b in self.enabled_brands.split(",") if b.strip()]

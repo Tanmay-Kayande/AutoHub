@@ -38,12 +38,13 @@ autohub/
   db/           SQLAlchemy models and session
   images/       image search provider, validation, primary selection
   ingestion/    adapters, fetcher, downloader, extraction, normaliser, writer
-  jobs/         pipeline orchestrator (advisory lock), scheduler
+  jobs/         pipeline orchestrator (advisory lock), scheduler, dedicated worker (`python -m autohub.jobs.worker`)
   news/         news service
   search/       embeddings, indexer, structured/keyword/semantic/hybrid search
   specs/        taxonomy, units, guarded spec writer
   alembic/      database migrations
 frontend/       Next.js app
+deploy/gcp/     production Compose stack, Caddyfile, env template (see Deployment)
 tools/          one-off and maintenance commands (see below)
 tests/          unit, integration (PostgreSQL) and evaluation tests
 ```
@@ -89,14 +90,15 @@ Configuration is read from `autohub/.env` or `.env` at the repo root (both git-i
 | `EXTRACTION_RATE_LIMIT_BASE_DELAY_SECONDS` / `EXTRACTION_RATE_LIMIT_MAX_DELAY_SECONDS` | no | Exponential wait between rate-limited requests: base × 2ⁿ, capped (defaults 15 / 300: 15, 30, 60, 120, 240 s) |
 | `SERPAPI_KEY` | for image search | optional |
 | `CORS_ORIGINS` | no | default `http://localhost:3000,http://127.0.0.1:3000` |
-| `SCHEDULER_ENABLED` | no | monthly pipeline run (`PIPELINE_CRON`, default 03:00 UTC on the 1st) |
+| `SCHEDULER_ENABLED` | no | `true` runs the monthly pipeline (`PIPELINE_CRON`, default 03:00 UTC on the 1st) inside the API process; default off. In production run `python -m autohub.jobs.worker` as the single scheduler process instead |
+| `ENVIRONMENT` | no | `production` disables `/docs`, `/redoc` and `/openapi.json` and refuses to start unless `CORS_ORIGINS` is https and not localhost. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) |
 | `ASSISTANT_ANONYMOUS_QUESTIONS` | no | questions a visitor may ask per rolling 24 h without an account (default 2) |
 | `EXTRACTION_TIMEOUT_SECONDS` / `EXTRACTION_MAX_ATTEMPTS` | no | per-request limits for brochure extraction (default 600 s, 2 attempts) |
 | `NEXT_PUBLIC_API_URL` | no (frontend) | default `http://127.0.0.1:8001` |
 
 Other settings (models, budgets, crawl delay, pool size) are listed in `autohub/core/settings.py`.
 
-API docs: `http://127.0.0.1:8001/docs`. Health: `/health`.
+API docs: `http://127.0.0.1:8001/docs` (not served when `ENVIRONMENT=production`). Liveness: `/health`; readiness (database reachable and schema at the build's Alembic head): `/ready`.
 
 ## Commands
 
@@ -126,6 +128,18 @@ cd frontend && npm run typecheck && npm run lint && npm run build
 ```
 
 To run a production build next to a running `next dev`, give it its own output folder (`NEXT_DIST_DIR=.next-verify` for both `next build` and `next start`). Both writing to `.next` corrupts it.
+
+## Deployment
+
+Target: one Compute Engine VM (Docker Compose + Caddy for HTTPS) with Cloud SQL for PostgreSQL. Full runbook, costs and cut-over steps: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+
+- `Dockerfile` (API and worker, same image, includes Chromium for ingestion) and `frontend/Dockerfile` (Next.js standalone; `NEXT_PUBLIC_API_URL` is a required build argument because it is inlined into the browser bundle). Both run as non-root.
+- `deploy/gcp/docker-compose.prod.yml`: `api`, one `worker` (the only scheduler), a one-shot `migrate` service using the schema-owner role, `frontend`, Caddy and the Cloud SQL Auth Proxy.
+- Run exactly one API instance with one uvicorn worker: rate limits and anonymous assistant quotas are in process memory (KI-06).
+- `GET /health` is liveness; `GET /ready` returns 503 until the database answers and the schema is at the Alembic head, so run `migrate` before starting `api`.
+- `SCHEDULER_ENABLED` now defaults to `false`. A deployment that relied on the API running the monthly pipeline must set it to `true` or run the worker.
+- CI (`.github/workflows/ci.yml`) runs ruff, mypy and pytest against pgvector Postgres, the frontend lint, typecheck and build, and a secret scan.
+- Not yet exercised end to end on GCP: Caddy/HTTPS routing, the Auth Proxy, Cloud SQL extensions and backup restore. Do a dry run on a scratch project first.
 
 ## Evaluation
 

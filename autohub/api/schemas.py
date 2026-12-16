@@ -424,6 +424,13 @@ class HealthOut(BaseModel):
     version: str
 
 
+class ReadyOut(BaseModel):
+    status: str
+    database: str
+    migrations: str
+    version: str
+
+
 class MessageOut(BaseModel):
     message: str
 
