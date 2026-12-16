@@ -38,12 +38,13 @@ autohub/
   db/           SQLAlchemy models and session
   images/       image search provider, validation, primary selection
   ingestion/    adapters, fetcher, downloader, extraction, normaliser, writer
-  jobs/         pipeline orchestrator (advisory lock), scheduler
+  jobs/         pipeline orchestrator (advisory lock), scheduler, dedicated worker (`python -m autohub.jobs.worker`)
   news/         news service
   search/       embeddings, indexer, structured/keyword/semantic/hybrid search
   specs/        taxonomy, units, guarded spec writer
   alembic/      database migrations
 frontend/       Next.js app
+deploy/gcp/     production Compose stack, Caddyfile, env template (see Deployment)
 tools/          one-off and maintenance commands (see below)
 tests/          unit, integration (PostgreSQL) and evaluation tests
 ```
@@ -127,6 +128,18 @@ cd frontend && npm run typecheck && npm run lint && npm run build
 ```
 
 To run a production build next to a running `next dev`, give it its own output folder (`NEXT_DIST_DIR=.next-verify` for both `next build` and `next start`). Both writing to `.next` corrupts it.
+
+## Deployment
+
+Target: one Compute Engine VM (Docker Compose + Caddy for HTTPS) with Cloud SQL for PostgreSQL. Full runbook, costs and cut-over steps: [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).
+
+- `Dockerfile` (API and worker, same image, includes Chromium for ingestion) and `frontend/Dockerfile` (Next.js standalone; `NEXT_PUBLIC_API_URL` is a required build argument because it is inlined into the browser bundle). Both run as non-root.
+- `deploy/gcp/docker-compose.prod.yml`: `api`, one `worker` (the only scheduler), a one-shot `migrate` service using the schema-owner role, `frontend`, Caddy and the Cloud SQL Auth Proxy.
+- Run exactly one API instance with one uvicorn worker: rate limits and anonymous assistant quotas are in process memory (KI-06).
+- `GET /health` is liveness; `GET /ready` returns 503 until the database answers and the schema is at the Alembic head, so run `migrate` before starting `api`.
+- `SCHEDULER_ENABLED` now defaults to `false`. A deployment that relied on the API running the monthly pipeline must set it to `true` or run the worker.
+- CI (`.github/workflows/ci.yml`) runs ruff, mypy and pytest against pgvector Postgres, the frontend lint, typecheck and build, and a secret scan.
+- Not yet exercised end to end on GCP: Caddy/HTTPS routing, the Auth Proxy, Cloud SQL extensions and backup restore. Do a dry run on a scratch project first.
 
 ## Evaluation
 
