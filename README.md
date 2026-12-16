@@ -89,14 +89,15 @@ Configuration is read from `autohub/.env` or `.env` at the repo root (both git-i
 | `EXTRACTION_RATE_LIMIT_BASE_DELAY_SECONDS` / `EXTRACTION_RATE_LIMIT_MAX_DELAY_SECONDS` | no | Exponential wait between rate-limited requests: base × 2ⁿ, capped (defaults 15 / 300: 15, 30, 60, 120, 240 s) |
 | `SERPAPI_KEY` | for image search | optional |
 | `CORS_ORIGINS` | no | default `http://localhost:3000,http://127.0.0.1:3000` |
-| `SCHEDULER_ENABLED` | no | monthly pipeline run (`PIPELINE_CRON`, default 03:00 UTC on the 1st) |
+| `SCHEDULER_ENABLED` | no | `true` runs the monthly pipeline (`PIPELINE_CRON`, default 03:00 UTC on the 1st) inside the API process; default off. In production run `python -m autohub.jobs.worker` as the single scheduler process instead |
+| `ENVIRONMENT` | no | `production` disables `/docs`, `/redoc` and `/openapi.json` and refuses to start unless `CORS_ORIGINS` is https and not localhost. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) |
 | `ASSISTANT_ANONYMOUS_QUESTIONS` | no | questions a visitor may ask per rolling 24 h without an account (default 2) |
 | `EXTRACTION_TIMEOUT_SECONDS` / `EXTRACTION_MAX_ATTEMPTS` | no | per-request limits for brochure extraction (default 600 s, 2 attempts) |
 | `NEXT_PUBLIC_API_URL` | no (frontend) | default `http://127.0.0.1:8001` |
 
 Other settings (models, budgets, crawl delay, pool size) are listed in `autohub/core/settings.py`.
 
-API docs: `http://127.0.0.1:8001/docs`. Health: `/health`.
+API docs: `http://127.0.0.1:8001/docs` (not served when `ENVIRONMENT=production`). Liveness: `/health`; readiness (database reachable and schema at the build's Alembic head): `/ready`.
 
 ## Commands
 

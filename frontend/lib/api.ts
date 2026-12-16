@@ -36,13 +36,20 @@ export class ApiError extends Error {
 
 type Query = Record<string, string | number | undefined | null>;
 
+// Server-side rendering may reach the API over the private network (API_INTERNAL_URL, read at
+// runtime) instead of going out through the public hostname and back in.
+function apiBase(): string {
+  const internal = typeof window === "undefined" ? process.env.API_INTERNAL_URL : undefined;
+  return internal ? internal.replace(/\/$/, "") : API_URL;
+}
+
 function url(path: string, query?: Query): string {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(query ?? {})) {
     if (value !== undefined && value !== null && value !== "") params.set(key, String(value));
   }
   const qs = params.toString();
-  return `${API_URL}/api/v1${path}${qs ? `?${qs}` : ""}`;
+  return `${apiBase()}/api/v1${path}${qs ? `?${qs}` : ""}`;
 }
 
 export async function request<T>(

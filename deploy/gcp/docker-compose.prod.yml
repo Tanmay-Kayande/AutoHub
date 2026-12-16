@@ -1,0 +1,103 @@
+# Production stack for one Compute Engine VM. Postgres is Cloud SQL, reached through the
+# Cloud SQL Auth Proxy using the VM's service account (no database password crosses the
+# internet, no authorised-network list to maintain).
+#
+#   docker compose --env-file /etc/autohub/prod.env -f deploy/gcp/docker-compose.prod.yml up -d --build
+#   docker compose --env-file /etc/autohub/prod.env -f deploy/gcp/docker-compose.prod.yml run --rm migrate
+#
+# Only Caddy publishes ports. Exactly one `worker` runs the scheduler; `api` never does.
+name: autohub
+
+x-backend: &backend
+  build:
+    context: ../..
+    dockerfile: Dockerfile
+  image: autohub-backend:${AUTOHUB_TAG:-latest}
+  restart: unless-stopped
+  env_file: /etc/autohub/prod.env
+  volumes:
+    - autohub_data:/data
+  networks: [app]
+  depends_on:
+    cloud-sql-proxy:
+      condition: service_started
+
+services:
+  cloud-sql-proxy:
+    image: gcr.io/cloud-sql-connectors/cloud-sql-proxy:2
+    restart: unless-stopped
+    command:
+      - "--private-ip"
+      - "--address=0.0.0.0"
+      - "--port=5432"
+      - "${CLOUD_SQL_CONNECTION_NAME}"
+    networks: [app]
+
+  api:
+    <<: *backend
+    environment:
+      ENVIRONMENT: production
+      SCHEDULER_ENABLED: "false"
+      # Trust X-Forwarded-For only from the app network (Caddy), so the rate limiter sees real callers.
+      FORWARDED_ALLOW_IPS: "172.29.0.0/24"
+    expose: ["8001"]
+
+  worker:
+    <<: *backend
+    command: ["python", "-m", "autohub.jobs.worker"]
+    environment:
+      ENVIRONMENT: production
+      SCHEDULER_ENABLED: "true"
+    healthcheck:
+      disable: true
+
+  # One-shot, run by hand before (re)starting api/worker after a release. Uses the schema-owner role,
+  # which the long-running services never see.
+  migrate:
+    <<: *backend
+    profiles: ["migrate"]
+    restart: "no"
+    env_file: /etc/autohub/migrate.env
+    command: ["alembic", "upgrade", "head"]
+    healthcheck:
+      disable: true
+
+  frontend:
+    build:
+      context: ../../frontend
+      args:
+        NEXT_PUBLIC_API_URL: https://${API_DOMAIN}
+    image: autohub-frontend:${AUTOHUB_TAG:-latest}
+    restart: unless-stopped
+    environment:
+      API_INTERNAL_URL: http://api:8001
+    expose: ["3000"]
+    networks: [app]
+    depends_on: [api]
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN}
+      API_DOMAIN: ${API_DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks: [app]
+    depends_on: [api, frontend]
+
+networks:
+  app:
+    ipam:
+      config:
+        - subnet: 172.29.0.0/24
+
+volumes:
+  autohub_data:
+  caddy_data:
+  caddy_config:
