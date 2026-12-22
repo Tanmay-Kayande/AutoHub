@@ -15,6 +15,9 @@ function Picker({ models, onAdd, disabled }: { models: ModelSummary[]; onAdd: (i
   const [modelId, setModelId] = useState<number | null>(null);
   const [variants, setVariants] = useState<VariantDetail[]>([]);
   const [variantId, setVariantId] = useState<number | null>(null);
+  const [brand, setBrand] = useState("");
+  const brands = [...new Set(models.map((m) => m.brand.name))].sort();
+  const brandModels = brand ? models.filter((m) => m.brand.name === brand) : models;
 
   useEffect(() => {
     setVariants([]);
@@ -31,6 +34,24 @@ function Picker({ models, onAdd, disabled }: { models: ModelSummary[]; onAdd: (i
   return (
     <div className="flex flex-col gap-3 rounded-2xl border border-line bg-surface p-4 md:flex-row md:items-end">
       <label className="flex flex-1 flex-col gap-1 text-sm">
+        <span className="text-xs uppercase tracking-[0.15em] text-muted">Brand</span>
+        <select
+          value={brand}
+          onChange={(e) => {
+            setBrand(e.target.value);
+            setModelId(null);
+          }}
+          className="rounded-xl border border-line bg-bg px-3 py-2.5"
+        >
+          <option value="">All brands</option>
+          {brands.map((name) => (
+            <option key={name} value={name}>
+              {name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label className="flex flex-1 flex-col gap-1 text-sm">
         <span className="text-xs uppercase tracking-[0.15em] text-muted">Model</span>
         <select
           value={modelId ?? ""}
@@ -38,7 +59,7 @@ function Picker({ models, onAdd, disabled }: { models: ModelSummary[]; onAdd: (i
           className="rounded-xl border border-line bg-bg px-3 py-2.5"
         >
           <option value="">Choose a model…</option>
-          {models.map((m) => (
+          {brandModels.map((m) => (
             <option key={m.id} value={m.id}>
               {m.brand.name} {m.name}
             </option>
