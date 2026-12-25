@@ -29,6 +29,7 @@ class PlanFilters(BaseModel):
     fuel_type: list[str]
     transmission_type: list[str]
     drivetrain: list[str]
+    price_min: float | None
     price_max: float | None
 
 

@@ -145,6 +145,7 @@ class StructuredResult:
     rows: list[StructuredRow]
     total_matched: int
     missing_value_counts: dict[str, int]
+    models: list[str] = field(default_factory=list)  # "Brand Model" of every match, not only ``rows``
 
 
 def _name_match(column: Any, slug_column: Any, names: list[str]) -> ColumnElement[bool]:
@@ -291,6 +292,7 @@ def run_structured(db: Session, query: StructuredQuery) -> StructuredResult:
 
     matched = list(db.execute(stmt).tuples())
     total = len(matched)
+    models = list(dict.fromkeys(f"{brand.name} {model.name}" for _, model, brand in matched))
     if query.group_by == "model":
         seen: set[int] = set()
         grouped = []
@@ -318,7 +320,7 @@ def run_structured(db: Session, query: StructuredQuery) -> StructuredResult:
         )
         for variant, model, brand in chosen
     ]
-    return StructuredResult(rows=rows, total_matched=total, missing_value_counts=missing)
+    return StructuredResult(rows=rows, total_matched=total, missing_value_counts=missing, models=models)
 
 
 def _values_for(
