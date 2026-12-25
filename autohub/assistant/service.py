@@ -27,7 +27,7 @@ from sqlalchemy.orm import Session
 from autohub.assistant.intent import ResolvedPlan, understand
 from autohub.assistant.llm import LLMProvider
 from autohub.assistant.prompts import ANSWER_RULES, answer_user_prompt
-from autohub.assistant.retrieval import retrieve
+from autohub.assistant.retrieval import is_model_listing, retrieve
 from autohub.assistant.schemas import (
     FACTUAL_INTENTS,
     AnswerOut,
@@ -62,12 +62,17 @@ def not_in_catalogue_text(db: Session, names: list[str]) -> str:
     brands = list(
         db.execute(select(Brand.name).where(Brand.is_active.is_(True)).order_by(Brand.name)).scalars()
     )
-    subject = ", ".join(f'"{n}"' for n in names) if names else "The car you asked about"
-    verb = "is" if len(names) <= 1 else "are"
-    return (
-        f"{subject} {verb} not in AutoHub's catalogue, so I have no data on it. "
-        f"AutoHub covers {', '.join(brands)}."
-    )
+    covers = f"AutoHub covers {', '.join(brands)}."
+    if not names:
+        # Either no car was named ("compare 2 SUVs") or the planner dropped a name it did not
+        # know, so the reply has to be right in both cases.
+        return (
+            "Which car do you mean? Name the model, or both models for a comparison. A car I "
+            f"cannot match is not in AutoHub's catalogue, so I have no data on it. {covers}"
+        )
+    subject = ", ".join(f'"{n}"' for n in names)
+    verb = "is" if len(names) == 1 else "are"
+    return f"{subject} {verb} not in AutoHub's catalogue, so I have no data on it. {covers}"
 
 
 @dataclass
@@ -181,10 +186,13 @@ def ask(
     elif (
         not resolved.model_ids
         and not resolved.variant_ids
-        and (resolved.unresolved or (resolved.intent in VEHICLE_INTENTS and not resolved.brand_ids))
-        and resolved.intent in VEHICLE_INTENTS | {"descriptive"}
+        and (
+            (resolved.unresolved and resolved.intent in VEHICLE_INTENTS | {"descriptive"})
+            or (resolved.unresolved and resolved.intent == "filter" and not resolved.brand_ids)
+            or (resolved.intent in VEHICLE_INTENTS and not resolved.brand_ids)
+        )
     ):
-        # A named car that is not in the catalogue (or a name the planner could not place).
+        # A named car or brand that is not in the catalogue, or a question that names no car.
         notes = [e for e in retrieve(db, resolved, question, embedder) if e.kind == "note"]
         reply = _fixed(resolved.intent, not_in_catalogue_text(db, resolved.unresolved), notes, resolved)
     else:
@@ -192,6 +200,16 @@ def ask(
         facts = [e for e in evidence if e.kind != "note"]
         if resolved.intent in FACTUAL_INTENTS and not facts:
             reply = _fixed(resolved.intent, NO_DATA_TEXT, evidence, resolved)
+        elif is_model_listing(resolved):
+            # The list is already complete; a model rewriting it could drop or pad names.
+            listing = AnswerSegment(kind="sourced_info", text=facts[0].text, evidence_ids=[facts[0].id])
+            reply = AssistantReply(
+                intent=resolved.intent,
+                answer=AnswerOut(segments=[listing], missing=[]),
+                evidence=evidence,
+                plan=resolved.plan.model_dump(),
+                usage=dict(resolved.usage),
+            )
         else:
             lines = [f"[{e.id}] ({e.kind}) {e.text}" for e in evidence]
             result = provider.generate_structured(

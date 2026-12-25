@@ -32,7 +32,7 @@ from autohub.db.models import (
 )
 from autohub.search.embedder import EmbeddingProvider
 from autohub.search.service import SearchHit, SearchScope, hybrid_search
-from autohub.search.structured import litre_band, run_structured
+from autohub.search.structured import StructuredQuery, litre_band, run_structured
 from autohub.specs.formatting import format_number, format_spec_value
 
 logger = logging.getLogger(__name__)
@@ -527,6 +527,38 @@ def add_conversions(builder: EvidenceBuilder, question: str) -> None:
                         refs={"converted_from": item.id})  # fmt: skip
 
 
+def is_model_listing(resolved: ResolvedPlan) -> bool:
+    """A plain "which cars do you have" question ("all Honda cars", "list the diesel SUVs").
+
+    Nothing is ranked or compared by value, so the answer is just the models. A price limit is
+    left out: variants without a recorded price would silently look like "no match".
+    """
+    query = resolved.structured
+    return (
+        resolved.intent == "filter"
+        and query is not None
+        and not resolved.model_ids
+        and not resolved.unresolved
+        and not query.spec_filters
+        and query.sort is None
+        and query.filters.price_max is None
+    )
+
+
+def _listing_evidence(db: Session, builder: EvidenceBuilder, query: StructuredQuery) -> None:
+    """One statement naming every matching model (not just the first page of variants)."""
+    result = run_structured(db, query)
+    if not result.models:
+        builder.add("catalogue", "No car in AutoHub's catalogue matches these conditions.")
+        return
+    models, variants = len(result.models), result.total_matched
+    builder.add(
+        "catalogue",
+        f"AutoHub has {models} {'model' if models == 1 else 'models'} matching this "
+        f"({variants} {'variant' if variants == 1 else 'variants'}): {', '.join(result.models)}.",
+    )
+
+
 def retrieve(
     db: Session, resolved: ResolvedPlan, question: str, embedder: EmbeddingProvider | None
 ) -> list[Evidence]:
@@ -536,6 +568,11 @@ def retrieve(
         close = resolved.suggestions.get(name) or []
         hint = f" Close matches: {', '.join(close)}." if close else ""
         builder.add("note", f'"{name}" does not match any vehicle in AutoHub.{hint}')
+
+    if is_model_listing(resolved):
+        assert resolved.structured is not None
+        _listing_evidence(db, builder, resolved.structured)
+        return builder.items
 
     if intent in ("ranking", "filter") and resolved.structured is not None:
         result = run_structured(db, resolved.structured)
