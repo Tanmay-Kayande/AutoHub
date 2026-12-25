@@ -7,6 +7,7 @@ in the catalogue although no car was asked about.
 
 from __future__ import annotations
 
+from decimal import Decimal
 from typing import Any
 
 import pytest
@@ -87,3 +88,24 @@ def test_listing_a_brand_that_is_not_covered_lists_no_other_cars(db: Session, li
     text = _text(reply)
     assert '"Skoda" is not in AutoHub\'s catalogue' in text, text
     assert "RhoA" not in text and len(provider.calls) == 1
+
+
+@pytest.mark.parametrize("bound", ["price_min", "price_max"])
+def test_a_price_limited_list_is_not_presented_as_complete(
+    db: Session, lineup: list[str], bound: str
+) -> None:
+    """Variants with no recorded price drop out of a price filter, so code must not claim a full list."""
+    sigma = make_brand(db, "Sigma")
+    make_variant(db, make_model(db, sigma, "Inside"), "I1", price=Decimal(2_500_000))
+    outside = Decimal(1_000_000 if bound == "price_min" else 4_000_000)
+    make_variant(db, make_model(db, sigma, "Outside"), "O1", price=outside)
+    filters = {**plan()["filters"], bound: 2_000_000 if bound == "price_min" else 3_000_000}
+    reply, provider = _run(
+        db,
+        "sigma cars by price",
+        plan("filter", brands=["Sigma"], filters=filters),
+        answer(missing=["price"]),
+    )
+    assert len(provider.calls) == 2
+    evidence = " ".join(e.text for e in reply.evidence)
+    assert "Inside" in evidence and "Outside" not in evidence, evidence

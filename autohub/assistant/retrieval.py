@@ -541,6 +541,7 @@ def is_model_listing(resolved: ResolvedPlan) -> bool:
         and not resolved.unresolved
         and not query.spec_filters
         and query.sort is None
+        and query.filters.price_min is None
         and query.filters.price_max is None
     )
 

@@ -27,6 +27,7 @@ def plan(intent: str = "spec_lookup", **kw: Any) -> dict[str, Any]:
             "fuel_type": [],
             "transmission_type": [],
             "drivetrain": [],
+            "price_min": None,
             "price_max": None,
         },
         "spec_filters": [],
@@ -103,7 +104,7 @@ def test_invalid_plan_filters_are_dropped_not_executed(db: Session, cat: dict[st
         db,
         q(plan("filter", spec_filters=[{"key": "sunroof", "op": "gt", "value": 3, "value_max": None, "text": None},
                                        {"key": "airbags", "op": "gte", "value": 6, "value_max": None, "text": None}],
-               filters={"body_type": ["spaceship"], "fuel_type": ["diesel"], "transmission_type": [], "drivetrain": [], "price_max": None})),
+               filters={"body_type": ["spaceship"], "fuel_type": ["diesel"], "transmission_type": [], "drivetrain": [], "price_min": None, "price_max": None})),
         AssistantContext(),
     )  # fmt: skip
     assert r.structured is not None
