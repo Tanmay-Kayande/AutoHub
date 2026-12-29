@@ -27,7 +27,8 @@ Rules:
 - Codes: body_type in suv, hatchback, sedan, mpv, pickup, coupe, convertible, wagon, van; fuel_type in petrol, diesel, cng,
   hybrid, phev, electric, lpg, flex_fuel; transmission_type in manual, automatic, amt, cvt, dct, single_speed;
   drivetrain in fwd, rwd, awd, 4wd. "Automatic" in everyday speech means [automatic, amt, cvt, dct].
-- Prices are in Indian rupees (1 lakh = 100000).
+- Prices are in Indian rupees (1 lakh = 100000). A lower limit ("above 20 lakh") goes in filters.price_min, an
+  upper limit ("under 10 lakh") in filters.price_max, and a range sets both.
 - Names: copy brand/model/variant names as the user wrote them; prefer names from the catalogue list when they match.
   Copy every car the user names even when it is NOT in the catalogue list (e.g. "Skoda Kushaq"); the system
   reports cars it does not cover. Never drop a name.

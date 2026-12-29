@@ -216,8 +216,10 @@ def _structured(plan: QueryPlan, resolved: ResolvedPlan) -> StructuredQuery:
             filters[name] = values
         except ValidationError:
             resolved.dropped.append(f"filter {name}={values}")
-    if plan.filters.price_max is not None and plan.filters.price_max > 0:
-        filters["price_max"] = Decimal(str(plan.filters.price_max))
+    for name in ("price_min", "price_max"):
+        limit = getattr(plan.filters, name)
+        if limit is not None and limit > 0:
+            filters[name] = Decimal(str(limit))
     if resolved.model_ids:
         filters["model_ids"] = resolved.model_ids  # brand-only scope is added by understand()
     sort = None
