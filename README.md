@@ -153,7 +153,7 @@ Target: one Compute Engine VM (Docker Compose + Caddy for HTTPS) with Cloud SQL 
 
 101 visible items cover all twelve brands: lookups, typos and Hinglish, near-identical model names, false premises, cars outside the catalogue, prompt injection, follow-ups, unit conversion and specs printed more than once. A further 116 items are held out; none of the fixes was tuned on them.
 
-Results on 2–3 Dec 2026 (`gemini-3.5-flash-lite`, dev catalogue, 0 errors):
+Results on 2–10 Dec 2026 (`gemini-3.5-flash-lite`, dev catalogue, 0 errors):
 
 | Run | All | Visible | Held out |
 |---|---|---|---|
@@ -163,10 +163,13 @@ Results on 2–3 Dec 2026 (`gemini-3.5-flash-lite`, dev catalogue, 0 errors):
 | v2.5 (eleven brands) | 178/190 (94%) | 81/82 (99%) | 97/108 (89.8%) |
 | v2.6 | 188/196 (96%) | 88/88 (100%) | 100/108 (92.6%) |
 | v2.7 (twelve brands, Lexus added) | 206/217 (95%) | 100/101 (99%) | 106/116 (91%) |
+| v2.8 | 208/217 (96%) | 100/101 (99%) | 108/116 (93.1%) |
 
 v2.6 reads units the parser used to leave as wording (engine speed in s-1, angles in radians, ranges, fuel splits, paired PS (kW) headings), fixes six strong hybrids that were stored as petrol, and picks variants that hold the asked value. The remaining held-out failures are on specs printed more than once, engine-specific figures, a unit conversion, a false premise and one messy wording. Median latency is 2.9 s at about 5,500 tokens per question.
 
 v2.7 adds Lexus (13 visible and 8 held-out items), a total system power spec for hybrids, and keeps a follow-up that names no car on the conversation's car. Its one visible miss is a comparison answered correctly (273 kW against 181 kW) in wording the gold item does not accept; the item was left as written. The run came before the square-bracket heading fix below. Median latency is 2.7 s.
+
+v2.8 reads brochure pages for lookups and comparisons as well as spec rows, and matches an engine size given in litres. Median latency is 3.0 s at about 7,000 tokens per question. The run predates two later changes in this release (complete model listings and minimum-price questions), which are covered by tests with a fake LLM and have not been measured against the live model.
 
 ### Free-text answers (Ragas)
 
